@@ -327,6 +327,7 @@ func main() {
 			DataDir:     cfg.Logging.Dir,
 			BotDataPath: cfg.BotDataPath,
 			ServiceURLs: cfg.ServiceURLs,
+			APIURL:      cfg.AnalyticsAPIURL,
 			// Where the commands the wizard prints point (W4): this
 			// binary's own directory, and the directory of the file it
 			// was started with. install.sh puts the binaries and the

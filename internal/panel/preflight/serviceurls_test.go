@@ -49,6 +49,27 @@ func TestAWizardWithNoServiceAddressesSaysSo(t *testing.T) {
 	}
 }
 
+// The example has to be one this panel can reach. On a container stack
+// 127.0.0.1 is the panel's own container, where nothing answers, and the
+// line the advice printed turned a warning into a failure.
+func TestTheExampleAddressIsTheOneThePanelReadsFrom(t *testing.T) {
+	for api, want := range map[string]string{
+		"http://analytics-api:8082":  `api = "http://analytics-api:8082/healthz"`,
+		"http://analytics-api:8082/": `api = "http://analytics-api:8082/healthz"`,
+		"":                           `api = "http://127.0.0.1:8082/healthz"`,
+	} {
+		var fix string
+		for _, r := range New(nil).Run(context.Background(), Config{APIURL: api}) {
+			if r.ID == "service.configured" {
+				fix = r.Fix
+			}
+		}
+		if !strings.HasSuffix(fix, want) {
+			t.Errorf("with the API at %q the wizard says %q, want it to end in %s", api, fix, want)
+		}
+	}
+}
+
 // And it does not block handover.
 //
 // Deliberate, and it is the owner's rule rather than a convenience: do
@@ -60,7 +81,7 @@ func TestAWizardWithNoServiceAddressesSaysSo(t *testing.T) {
 // two claims fail for different reasons: one is "the line is missing"
 // and the other is "the line is too severe".
 func TestTheMissingAddressWarningDoesNotBlockHandover(t *testing.T) {
-	warning := noServiceURLs()
+	warning := noServiceURLs("")
 	if ok, blocking := Complete([]CheckResult{warning}); !ok {
 		t.Errorf("handover blocked by %d check(s), the first being %q.\n"+
 			"Severity is %s and Status is %s; a recommended warning must never "+

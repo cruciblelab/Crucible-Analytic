@@ -137,6 +137,9 @@ type Config struct {
 	BotDataPath string
 	// ServiceURLs maps a service name to its /healthz.
 	ServiceURLs map[string]string
+	// APIURL is where the panel reads its numbers from, so that a panel
+	// nobody gave service addresses to can still name the right one.
+	APIURL string
 	// SkipServices leaves the service questions out of the run, for a
 	// caller that answers them another way (the Health page reads the
 	// heartbeats). Clearing ServiceURLs instead said the addresses were
@@ -290,7 +293,7 @@ func (c *Checker) Run(ctx context.Context, cfg Config) []CheckResult {
 		c.checkBackups(ctx, cfg.Now),
 	}
 	if len(cfg.ServiceURLs) == 0 && !cfg.SkipServices {
-		results = append(results, noServiceURLs())
+		results = append(results, noServiceURLs(cfg.APIURL))
 	}
 	for _, name := range sortedKeys(cfg.ServiceURLs) {
 		if cfg.SkipServices {
@@ -1271,16 +1274,24 @@ func checkFreeSpace(paths map[string]string, minFree uint64) CheckResult {
 // block because what they leave unverified is the isolation the design
 // rests on; an unasked health question leaves the deployment exactly as
 // healthy as it was.
-func noServiceURLs() CheckResult {
+//
+// The example names the address this panel already reads its numbers from.
+// In a container 127.0.0.1 is the panel itself: the fixed example was right
+// on a server, and on a stack pasting it turned this warning into a failure
+// that stops the handover.
+func noServiceURLs(apiURL string) CheckResult {
+	// The example line in one literal, so release/ports_test.go can
+	// check its port against the API's (H13: it said the beacon's).
+	example := "api = \"http://127.0.0.1:8082/healthz\""
+	if apiURL != "" {
+		example = fmt.Sprintf("api = %q", strings.TrimSuffix(apiURL, "/")+"/healthz")
+	}
 	return CheckResult{
 		ID: "service.configured", Severity: SeverityRecommended, Status: CheckWarn,
 		Label: "Servislerin ayakta olup olmadığı",
 		Detail: "Servislerin adresleri verilmedi, o yüzden hiçbirine istek yapılmadı. " +
 			"Bu liste collector, beacon ve API hakkında hiçbir şey söylemiyor.",
-		// The example line in one literal, so release/ports_test.go can
-		// check its port against the API's (H13: it said the beacon's).
-		Fix: "panel.toml'a [service_urls] bölümünü ekleyin, örn: " +
-			"api = \"http://127.0.0.1:8082/healthz\"",
+		Fix: "panel.toml'a [service_urls] bölümünü ekleyin, örn: " + example,
 	}
 }
 
