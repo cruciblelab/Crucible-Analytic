@@ -20,6 +20,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/cruciblelab/crucible-analytic/internal/acceptretry"
 	"github.com/cruciblelab/crucible-analytic/internal/asnlookup"
 	"github.com/cruciblelab/crucible-analytic/internal/clientip"
 	"github.com/cruciblelab/crucible-analytic/internal/heartbeat"
@@ -949,7 +950,7 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 	s.logger().Info("beacon listening", "addr", ln.Addr().String(), "path_prefix", s.pathPrefix(), "sites", len(s.Sites))
 
 	serveErrCh := make(chan error, 1)
-	go func() { serveErrCh <- httpServer.Serve(ln) }()
+	go func() { serveErrCh <- httpServer.Serve(acceptretry.New(ln, s.logger())) }()
 
 	select {
 	case err := <-serveErrCh:

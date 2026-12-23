@@ -529,6 +529,14 @@ func main() {
 	}()
 
 	serveErr := srv.ListenAndServe(ctx)
+	if serveErr != nil {
+		// Said now, and ended now by the same path a signal takes: the
+		// range lookup waited for below ends with ctx and with nothing
+		// else, so without this a taken port left a process that served
+		// nobody and was never restarted.
+		logger.Error("beacon server error", "err", serveErr)
+		exit(serveErr)
+	}
 	// The line saying why, written when ctx ended, is in the log before
 	// anything below says the shutdown is complete.
 	stopped()
@@ -553,7 +561,6 @@ func main() {
 		"written", written, "dropped_total", writerDropped)
 
 	if serveErr != nil {
-		logger.Error("beacon server error", "err", serveErr)
 		os.Exit(1)
 	}
 }

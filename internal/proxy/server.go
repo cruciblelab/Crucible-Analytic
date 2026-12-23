@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/cruciblelab/crucible-analytic/internal/acceptretry"
 	"github.com/cruciblelab/crucible-analytic/internal/asnlookup"
 	"github.com/cruciblelab/crucible-analytic/internal/limiter"
 	"github.com/cruciblelab/crucible-analytic/internal/ratestore"
@@ -91,6 +92,10 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 // Split out from ListenAndServe so tests can serve on an ephemeral
 // (":0") listener and still learn the bound address.
 func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
+	// A shortage of descriptors is waited out, not died of; what Accept
+	// still returns is a listener that is gone.
+	ln = acceptretry.New(ln, s.logger())
+
 	// no-recover: this goroutine waits on a channel and closes a
 	// listener. It never holds a connection and never touches a byte an
 	// attacker sent, so there is nothing here for a recover to contain -

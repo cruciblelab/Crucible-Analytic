@@ -29,6 +29,7 @@ import (
 	"net/url"
 	"time"
 
+	"github.com/cruciblelab/crucible-analytic/internal/acceptretry"
 	"github.com/cruciblelab/crucible-analytic/internal/asnlookup"
 	"github.com/cruciblelab/crucible-analytic/internal/ja4"
 	"github.com/cruciblelab/crucible-analytic/internal/limiter"
@@ -198,7 +199,7 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 			return nil, nil // fall back to the base Config (Certificates above) unmodified
 		},
 	}
-	tlsLn := tls.NewListener(&snoopListener{Listener: ln}, tlsConfig)
+	tlsLn := tls.NewListener(&snoopListener{Listener: acceptretry.New(ln, s.logger())}, tlsConfig)
 
 	// Why only two of the four timeouts.
 	//

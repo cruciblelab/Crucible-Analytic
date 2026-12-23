@@ -41,6 +41,8 @@ var listeningPackages = map[string]string{
 // a per-connection recover, and the header timeouts. Both were missing
 // from internal/proxy until somebody noticed.
 var ownAcceptLoop = map[string]string{
+	"internal/acceptretry": "a loop around Accept that hands every connection straight to its " +
+		"caller - internal/proxy or net/http - and starts no goroutine of its own",
 	"internal/proxy": "reads the ClientHello for the fingerprint and " +
 		"splices bytes without decrypting them, so there is no request " +
 		"for net/http to parse and no http.Server to inherit from",

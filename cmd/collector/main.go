@@ -666,6 +666,15 @@ func main() {
 	logger.Info("starting collector", "mode", cfg.Mode)
 
 	serveErr := server.ListenAndServe(ctx)
+	if serveErr != nil {
+		// Said now, and ended now by the same path a signal takes.
+		// Everything waited for below ends with ctx and with nothing else:
+		// without this line a taken port left a process that served
+		// nobody, wrote a healthy heartbeat, and was never restarted -
+		// and the reason reached the log when somebody killed it.
+		logger.Error("proxy server error", "err", serveErr)
+		exit(serveErr)
+	}
 	// The line saying why, written when ctx ended, is in the log before
 	// anything below says the shutdown is complete.
 	stopped()
@@ -685,7 +694,6 @@ func main() {
 	store.Close()
 
 	if serveErr != nil {
-		logger.Error("proxy server error", "err", serveErr)
 		os.Exit(1)
 	}
 	logger.Info("shutdown complete")

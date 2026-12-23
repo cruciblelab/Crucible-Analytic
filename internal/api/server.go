@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/cruciblelab/crucible-analytic/internal/acceptretry"
 	"github.com/cruciblelab/crucible-analytic/internal/deadline"
 )
 
@@ -569,7 +570,7 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 	s.logger().Info("analytics api listening", "addr", ln.Addr().String())
 
 	serveErrCh := make(chan error, 1)
-	go func() { serveErrCh <- httpServer.Serve(ln) }()
+	go func() { serveErrCh <- httpServer.Serve(acceptretry.New(ln, s.logger())) }()
 
 	select {
 	case err := <-serveErrCh:
