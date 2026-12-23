@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cruciblelab/crucible-analytic/internal/browsertest"
 	"github.com/cruciblelab/crucible-analytic/internal/panel"
 )
 
@@ -231,8 +232,12 @@ for (const path of paths) {
 console.log(JSON.stringify(out));
 await browser.close();
 `
+	ready, err := browsertest.Prepare(script)
+	if err != nil {
+		t.Fatal(err)
+	}
 	file := filepath.Join(t.TempDir(), "telefon.mjs")
-	if err := os.WriteFile(file, []byte(script), 0o600); err != nil {
+	if err := os.WriteFile(file, []byte(ready), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	paths := []string{"/", sitePath(settingsSite), memberPath(settingsSite), settingsPath(settingsSite),

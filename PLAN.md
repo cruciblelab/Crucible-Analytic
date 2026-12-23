@@ -45,8 +45,8 @@ elli site). Üçüncüsü en katı kuralları koyar:
 
 *Son güncelleme: 2026-12-23. Bu bölüm her turun sonunda güncellenir.*
 
-**Rakamlar** *(ölçüldü, aynı gün)*: 402 commit · 61 iç paket · 7 ikili (beş servis,
-iki araç) · 503 test dosyası, 2.402 test · test dışı 76.975 satır Go, testlerde 135.299.
+**Rakamlar** *(ölçüldü, aynı gün)*: 403 commit · 61 iç paket · 7 ikili (beş servis,
+iki araç) · 504 test dosyası, 2.403 test · test dışı 76.975 satır Go, testlerde 135.383.
 
 **Çalışan zincir:** paket ya da konteyner kurulumu → sihirbaz → devir →
 giriş ve ikinci faktör → pano, kırılımlar, teknik görünüm → ayarlar,
