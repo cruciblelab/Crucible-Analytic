@@ -701,8 +701,9 @@ var registry = map[Key]Definition{
 		Category: CatGorunum,
 		Default:  "",
 		Label:    "Saat dilimi",
-		Help:     "Paneldeki her tarih ve saat bu dilimde gösterilir. Boş bırakılırsa yapılandırma dosyasındaki değer geçerli olur.",
+		Help:     "Paneldeki her tarih ve saat bu dilimde gösterilir; günler ve tekil ziyaretçi sayımı da bu dilimin gece yarısında başlar. Boş bırakılırsa yapılandırma dosyasındaki değer geçerli olur.",
 		Check:    checkTimezone,
+		Live:     true,
 	},
 	KeyBeaconSites: {
 		Key: KeyBeaconSites, Scope: ScopeGlobal, Kind: KindStringList,

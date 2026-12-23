@@ -307,6 +307,7 @@ func main() {
 		Logger:  logger,
 	}
 	go restart.Run(ctx)
+	go visitors.Run(ctx)
 	stopped := restartreq.LogStopping(ctx, logger)
 
 	// Seeded from the config so the first applySettings call reports the
@@ -371,6 +372,10 @@ func main() {
 		}
 		lastPaused = paused
 		srv.SetPaused(paused)
+
+		// Whose midnight a visitor's day ends at: the panel cuts its days
+		// by the same setting.
+		visitors.FollowPanel(live.String(settings.KeyPanelTimezone, "", "", nil), logger)
 
 		// Trusted proxies. Logged on change, at Info, because getting
 		// this wrong is the single most consequential misconfiguration

@@ -23,6 +23,7 @@ import (
 	"github.com/cruciblelab/crucible-analytic/internal/devgate"
 	"github.com/cruciblelab/crucible-analytic/internal/logging"
 	"github.com/cruciblelab/crucible-analytic/internal/sealed"
+	"github.com/cruciblelab/crucible-analytic/internal/settings"
 )
 
 // RolesConfig names the database role each service connects as.
@@ -209,7 +210,7 @@ func LoadConfig(path string) (Config, error) {
 		// made on purpose, not something that happens by omission.
 		ListenAddr:           "127.0.0.1:8090",
 		SessionLifetimeHours: 12,
-		Timezone:             "Europe/Istanbul",
+		Timezone:             settings.DefaultTimezone,
 		Language:             "tr",
 	}
 	if _, err := os.Stat(path); err != nil {

@@ -62,14 +62,21 @@ type Notice struct {
 	// Cookies is whether any cookie is set. It is not, in either mode.
 	Cookies bool `json:"cookies"`
 
-	// IdentifierRotatesEvery is how long a visitor identifier lasts.
+	// IdentifierRotatesAt and IdentifierRotatesZone are when a visitor
+	// identifier stops being derivable: every midnight in that zone.
 	//
-	// The identifier is derived with a secret that is generated at
-	// startup, held only in memory, and replaced on this period - see
-	// internal/beacon.VisitorIDs. Once it is replaced, an old
-	// identifier cannot be re-derived from an address by anybody,
-	// including whoever holds the database.
-	IdentifierRotatesEvery time.Duration `json:"identifier_rotates_every_seconds"`
+	// The identifier is derived with a secret that is drawn at random,
+	// held only in memory, and forgotten when the calendar day ends - see
+	// internal/beacon.VisitorIDs. Once it is gone, an old identifier
+	// cannot be re-derived from an address by anybody, including whoever
+	// holds the database.
+	IdentifierRotatesAt   string `json:"identifier_rotates_at"`
+	IdentifierRotatesZone string `json:"identifier_rotates_zone"`
+
+	// IdentifierRotatesEverySeconds is the same said as a length: a day.
+	// The day the clocks change is an hour longer or shorter; the two
+	// fields above are the exact statement.
+	IdentifierRotatesEverySeconds int `json:"identifier_rotates_every_seconds"`
 
 	// DeletionOnRequest is whether a visitor can ask for their records
 	// to be deleted. They cannot, and the reason is the field below.
@@ -168,12 +175,16 @@ const NoDeletionNoIdentity = "no_durable_identity"
 // it differently would be instructions that do nothing.
 const OptOutCall = "window.crucible.optOut()"
 
-// NewNotice derives the disclosure from the mode in force.
+// RotatesAtMidnight is the one value IdentifierRotatesAt takes.
+const RotatesAtMidnight = "midnight"
+
+// NewNotice derives the disclosure from the mode in force and the zone
+// whose midnight ends an identifier's day.
 //
 // Everything in it is a consequence of the mode or of a decision written
 // down elsewhere in this package. Nothing is a constant somebody chose
 // while writing a privacy page.
-func NewNotice(mode IPMode, rotates time.Duration) Notice {
+func NewNotice(mode IPMode, zone string) Notice {
 	mode = ParseIPMode(string(mode))
 	return Notice{
 		IPStorage:                        mode,
@@ -181,7 +192,9 @@ func NewNotice(mode IPMode, rotates time.Duration) Notice {
 		TokenFromWholeAddress:            mode.Tokenises(),
 		TellsVisitorsApartWithinANetwork: mode.Tokenises(),
 		Cookies:                          false,
-		IdentifierRotatesEvery:           rotates,
+		IdentifierRotatesAt:              RotatesAtMidnight,
+		IdentifierRotatesZone:            zone,
+		IdentifierRotatesEverySeconds:    int((24 * time.Hour).Seconds()),
 		DeletionOnRequest:                false,
 		NoDeletionReason:                 NoDeletionNoIdentity,
 		OptOut:                           OptOutCall,

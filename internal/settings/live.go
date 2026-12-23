@@ -406,6 +406,11 @@ func (s *Source) StringsFrom(key, site string, fallback []string) ([]string, boo
 	return out, true
 }
 
+// DefaultTimezone is the zone a panel cuts days in when neither the
+// panel.timezone setting nor panel.toml names one. Here and not in the
+// panel because the beacon has to arrive at the same day.
+const DefaultTimezone = "Europe/Istanbul"
+
 // Setting keys a service reads. These mirror internal/panel's registry,
 // which is the writer; duplicating the names here rather than importing
 // that package keeps the dependency pointing one way - a beacon that
@@ -435,6 +440,10 @@ const (
 	KeyLogRetentionDays          = "logs.retention_days"
 	KeyLogImportantRetentionDays = "logs.important_retention_days"
 	KeyPrivacyIPStorage          = "privacy.ip_storage"
+
+	// KeyPanelTimezone is the zone the panel cuts days in. The beacon
+	// reads it because a visitor is counted once per such day.
+	KeyPanelTimezone = "panel.timezone"
 
 	// P3: the visitor-facing surface. The switch decides whether the
 	// beacon serves the disclosure at all; the two addresses are what

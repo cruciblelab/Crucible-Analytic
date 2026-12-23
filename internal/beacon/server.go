@@ -271,7 +271,7 @@ func (s *Server) visitors() *VisitorIDs {
 	s.visitorsOnce.Do(func() {
 		if s.Visitors == nil {
 			// The zero value is fully functional: the first ID request
-			// draws a salt lazily. See VisitorIDs.currentSalt.
+			// draws a salt. See VisitorIDs.currentSalt.
 			s.Visitors = &VisitorIDs{}
 		}
 	})

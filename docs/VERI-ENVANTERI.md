@@ -269,11 +269,17 @@ Hukuki değerlendirmeyi doğrudan ilgilendiren dört özellik:
 
 1. **Tuz rastgeledir, yalnızca bellekte tutulur ve hiçbir yere
    yazılmaz.** Veritabanı yedeğinde, diskte, log dosyasında bulunmaz.
-2. **Tuz 24 saatte bir değişir ve eskisi silinir.** Bu nedenle bir
-   günden eski kayıtlardaki `visitor_id` değerleri **hiç kimse
-   tarafından — veritabanının tamamına sahip olan dâhil — yeniden bir
-   IP'ye bağlanamaz.** Yeniden türetmek matematiksel olarak mümkün
-   değildir, çünkü girdi artık mevcut değildir.
+2. **Tuz her gün gece yarısı unutulur; yenisi rastgele üretilir.** Gece
+   yarısı, kurulumun saat dilimine göredir (paneldeki "Saat dilimi"
+   ayarı; panel de günleri aynı dilime göre böler). Bir tuz tek bir
+   takvim günü yaşar; servis gün içinde yeniden başlarsa daha da az. Süre
+   sabit 24 saat değildir: saatlerin değiştiği gün 23 ya da 25 saat olur.
+   Günün bitmesinden sonra tuzun bellekten bırakılması en çok bir dakika
+   sürer, o sırada ziyaretçi gelip gelmediğinden bağımsızdır. Bu nedenle
+   **önceki günlere ait** `visitor_id` değerleri **hiç kimse tarafından —
+   veritabanının tamamına sahip olan dâhil — yeniden bir IP'ye
+   bağlanamaz.** Yeniden türetmek mümkün değildir, çünkü girdi artık
+   mevcut değildir.
 3. **`site_kimliği` hesaba dâhildir**, yani aynı kişi iki farklı sitede
    **birbiriyle ilişkilendirilemeyen** iki ayrı kimlik alır. Siteler
    arası takip yapısal olarak imkânsızdır — kapatılmış bir özellik
@@ -497,9 +503,10 @@ olmasının gerekçesi de teknik değil: kişisel veri amacın gerektirdiği
 süre kadar tutulmalıdır, ve tavanı on yıl olan bir ürün kimsenin
 savunamayacağı bir kurulumu davet eder.
 
-**Kendiliğinden gerçekleşen ek bir sınır:** `visitor_id`, tuz döndüğü
-için 24 saat sonra zaten yeniden bağlanamaz hâle gelir. Bu, saklama
-süresinden bağımsız olarak işleyen teknik bir kısıttır.
+**Kendiliğinden gerçekleşen ek bir sınır:** `visitor_id`, üretildiği
+takvim günü bitince zaten yeniden bağlanamaz hâle gelir, çünkü o günün
+tuzu unutulur (Bölüm 2). Bu, saklama süresinden bağımsız olarak işleyen
+teknik bir kısıttır.
 
 ---
 
@@ -516,7 +523,7 @@ süresinden bağımsız olarak işleyen teknik bir kısıttır.
 
 | Uç | Ne döner |
 |---|---|
-| `GET /_ca/privacy` | JSON: hangi alanların saklandığı, IP modu, tuzun ne sıklıkta döndüğü, varsa politika sayfası ve iletişim adresi |
+| `GET /_ca/privacy` | JSON: hangi alanların saklandığı, IP modu, tuzun ne zaman unutulduğu (gece yarısı ve hangi saat diliminde), varsa politika sayfası ve iletişim adresi |
 | `GET /_ca/privacy.html` | Aynı bilginin Türkçe sayfası, bağlantı verilebilir |
 
 Üçüncü bir kullanım da var, ayrı bir uç değil: sitenin kendi gizlilik

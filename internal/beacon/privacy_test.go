@@ -387,41 +387,29 @@ func TestTheReasonIdReachesMachinesAndTheSentenceReachesPeople(t *testing.T) {
 	}
 }
 
-// TestTheRotationPeriodIsSaidInWordsWithoutRounding.
+// TestTheDisclosureSaysWhenTheSecretIsForgotten.
 //
-// The phrase is the one part of this page that turns a number into
-// language, so it is the one part that can flatter. "Her 36 saatte"
-// rendered as "her gün" would be a disclosure that rounds in the
-// direction of sounding better.
-func TestTheRotationPeriodIsSaidInWordsWithoutRounding(t *testing.T) {
-	cases := []struct {
-		period time.Duration
-		want   string
-	}{
-		{24 * time.Hour, "günde"},
-		{48 * time.Hour, "her 2 günde"},
-		{6 * time.Hour, "her 6 saatte"},
-		{time.Hour, "her 1 saatte"},
-		{90 * time.Minute, "1h30m0s"},
-	}
-	for _, tc := range cases {
-		got := privacyResponse{Notice: privacy.Notice{IdentifierRotatesEvery: tc.period}}.RotatesHuman()
-		if !strings.Contains(got, tc.want) {
-			t.Errorf("a %s rotation reads as %q, want something containing %q",
-				tc.period, got, tc.want)
-		}
-	}
-
-	// And the page uses the server's own period rather than a constant.
+// Midnight is only a time together with a place, and the place is a
+// setting: both encodings name the zone this server is using now, and a
+// change reaches them on the next request.
+func TestTheDisclosureSaysWhenTheSecretIsForgotten(t *testing.T) {
 	s, prefix := newPrivacyServer(t, privacy.IPMasked)
-	s.Visitors.SaltPeriod = 6 * time.Hour
-	_, page := fetchPrivacy(t, s, prefix+"/privacy.html")
-	if !strings.Contains(page, "her 6 saatte") {
-		t.Error("the page does not say the rotation period this server is using")
-	}
-	said := privacyJSON(t, s, prefix)
-	if said["identifier_rotates_every_seconds"] != float64(6*time.Hour) {
-		t.Errorf("the JSON reports the rotation as %v", said["identifier_rotates_every_seconds"])
+	for _, name := range []string{"UTC", "Europe/Istanbul", "America/New_York"} {
+		s.Visitors.SetZone(zoneNamed(t, name))
+
+		_, page := fetchPrivacy(t, s, prefix+"/privacy.html")
+		if want := "<strong>her gün gece yarısı</strong>\n(" + name + " saatiyle)"; !strings.Contains(page, want) {
+			t.Errorf("the page does not say %q", want)
+		}
+		said := privacyJSON(t, s, prefix)
+		if said["identifier_rotates_at"] != "midnight" || said["identifier_rotates_zone"] != name {
+			t.Errorf("the JSON says %v in %v, want midnight in %s",
+				said["identifier_rotates_at"], said["identifier_rotates_zone"], name)
+		}
+		// Seconds, as the field's name says. It carried nanoseconds.
+		if said["identifier_rotates_every_seconds"] != float64(86400) {
+			t.Errorf("identifier_rotates_every_seconds = %v, want 86400", said["identifier_rotates_every_seconds"])
+		}
 	}
 }
 

@@ -5,7 +5,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 )
 
 // What a disclosure test has to be careful about.
@@ -24,14 +23,14 @@ import (
 // catching, because it is the one that sends a visitor a sentence about
 // a system that no longer exists.
 
-// someRotation is an arbitrary period, and arbitrary on purpose.
+// someZone is an arbitrary zone, and arbitrary on purpose.
 //
-// This package does not know how often the beacon rotates its salt and
-// must not: the number lives in internal/beacon.DefaultSaltPeriod, is
-// configurable there, and a copy of it here would be a second answer to
-// a question with one. What the notice does with the period it is given
-// has its own test below; everywhere else it is scaffolding.
-const someRotation = 24 * time.Hour
+// This package does not know whose midnight the beacon forgets its salt
+// at and must not: that is a setting, and a copy of it here would be a
+// second answer to a question with one. What the notice does with the
+// zone it is given has its own test below; everywhere else it is
+// scaffolding.
+const someZone = "Asia/Kathmandu"
 
 // keptBits counts the leading bits MaskIP leaves standing.
 //
@@ -63,7 +62,7 @@ func TestTheNoticeNamesThePrefixLengthsTheMaskingActuallyKeeps(t *testing.T) {
 	}
 
 	for _, mode := range []IPMode{IPMasked, IPFull} {
-		said := NewNotice(mode, someRotation).AddressMaskedTo
+		said := NewNotice(mode, someZone).AddressMaskedTo
 		for _, want := range []int{v4, v6} {
 			if !strings.Contains(said, "/"+strconv.Itoa(want)) {
 				t.Errorf("in %s mode the notice says %q, but MaskIP keeps /%d.\n"+
@@ -82,8 +81,8 @@ func TestTheNoticeNamesThePrefixLengthsTheMaskingActuallyKeeps(t *testing.T) {
 // the masked-mode text would still be right and the full-mode text would
 // be a lie, so the equality is asserted rather than assumed.
 func TestBothModesMaskTheStoredAddressToTheSameLength(t *testing.T) {
-	masked := NewNotice(IPMasked, someRotation)
-	full := NewNotice(IPFull, someRotation)
+	masked := NewNotice(IPMasked, someZone)
+	full := NewNotice(IPFull, someZone)
 
 	if masked.AddressMaskedTo != full.AddressMaskedTo {
 		t.Errorf("masked mode says %q and full mode says %q; one of those two "+
@@ -107,8 +106,8 @@ func TestBothModesMaskTheStoredAddressToTheSameLength(t *testing.T) {
 // a notice that changed its rotation period when somebody switched to
 // full mode would be describing a system nobody built.
 func TestTheTwoModesProduceTwoDifferentNotices(t *testing.T) {
-	masked := NewNotice(IPMasked, someRotation)
-	full := NewNotice(IPFull, someRotation)
+	masked := NewNotice(IPMasked, someZone)
+	full := NewNotice(IPFull, someZone)
 
 	if masked == full {
 		t.Fatal("the two modes produce the same notice, so switching to full " +
@@ -119,7 +118,7 @@ func TestTheTwoModesProduceTwoDifferentNotices(t *testing.T) {
 	// against the mode's name: Tokenises is the predicate storedPseudonym
 	// branches on, so this is the disclosure agreeing with the writer.
 	for _, tc := range []struct{ mode IPMode }{{IPMasked}, {IPFull}} {
-		n := NewNotice(tc.mode, someRotation)
+		n := NewNotice(tc.mode, someZone)
 		if n.TokenFromWholeAddress != tc.mode.Tokenises() {
 			t.Errorf("in %s mode the notice says a token is stored: %v; the writer "+
 				"stores one: %v", tc.mode, n.TokenFromWholeAddress, tc.mode.Tokenises())
@@ -149,15 +148,16 @@ func TestTheTwoModesProduceTwoDifferentNotices(t *testing.T) {
 	}
 }
 
-// TestTheNoticeCarriesTheRotationItWasGiven.
+// TestTheNoticeCarriesTheZoneItWasGiven.
 //
-// Given rather than read from a constant, because the beacon's period is
-// configurable and a disclosure quoting 24 hours at a deployment that
-// rotates every 6 would be wrong in the direction that flatters us.
-func TestTheNoticeCarriesTheRotationItWasGiven(t *testing.T) {
-	for _, want := range []time.Duration{time.Hour, 6 * time.Hour, 24 * time.Hour, 36 * time.Hour} {
-		if got := NewNotice(IPMasked, want).IdentifierRotatesEvery; got != want {
-			t.Errorf("given %s the notice reports %s", want, got)
+// Given rather than read from a constant, because the zone is a setting
+// and a disclosure naming another one's midnight would be wrong by hours.
+func TestTheNoticeCarriesTheZoneItWasGiven(t *testing.T) {
+	for _, want := range []string{"UTC", "Europe/Istanbul"} {
+		n := NewNotice(IPMasked, want)
+		if n.IdentifierRotatesZone != want || n.IdentifierRotatesAt != RotatesAtMidnight || n.IdentifierRotatesEverySeconds != 86400 {
+			t.Errorf("given %s the notice says %s in %s, every %d s",
+				want, n.IdentifierRotatesAt, n.IdentifierRotatesZone, n.IdentifierRotatesEverySeconds)
 		}
 	}
 }
@@ -169,7 +169,7 @@ func TestTheNoticeCarriesTheRotationItWasGiven(t *testing.T) {
 // whichever one the test happened to build.
 func TestTheStandingClaimsHoldInEveryMode(t *testing.T) {
 	for _, mode := range []IPMode{IPMasked, IPFull} {
-		n := NewNotice(mode, someRotation)
+		n := NewNotice(mode, someZone)
 		if n.Cookies {
 			t.Errorf("%s mode reports cookies; nothing in this product sets one", mode)
 		}
@@ -200,7 +200,7 @@ func TestTheStandingClaimsHoldInEveryMode(t *testing.T) {
 // an unknown word on a public page.
 func TestAModeNobodyImplementsIsReportedAsTheOneInForce(t *testing.T) {
 	for _, junk := range []IPMode{"", "Full", "raw", "masked "} {
-		n := NewNotice(junk, someRotation)
+		n := NewNotice(junk, someZone)
 		if n.IPStorage != DefaultIPMode {
 			t.Errorf("mode %q is disclosed as %q; the writer would treat it as %q",
 				junk, n.IPStorage, DefaultIPMode)

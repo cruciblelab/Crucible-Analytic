@@ -1385,9 +1385,16 @@ dilime göre bölüyor, yani UTC+3'te 00:30'daki bir ziyaret o güne yazılıyor
 — bir öncekine değil.
 
 Nereden okunduğu: panelde **Ayarlar → Saat dilimi** yazılmışsa o, yoksa
-bu dosyadaki değer, o da yoksa UTC. Panel bu dilimi okuma API'sine her
-istekte kendisi gönderiyor, yani ikisinin ayrı ayrı ayarlanması gerekmiyor
-ve ayrışması mümkün değil.
+bu dosyadaki değer, o da yoksa `Europe/Istanbul`. Panel bu dilimi okuma
+API'sine her istekte kendisi gönderiyor, yani ikisinin ayrı ayrı
+ayarlanması gerekmiyor ve ayrışması mümkün değil.
+
+**Beacon da aynı günü sayıyor.** Ziyaretçi kimliğinin tuzu bu dilimin gece
+yarısında unutulur, yani aynı kişi bir takvim gününde bir ziyaretçidir.
+Beacon paneldeki ayarı okur ama `panel.toml`'u göremez: ayar panelde hiç
+kaydedilmemişse `Europe/Istanbul` sayar. Dosyaya başka bir dilim
+yazdıysanız onu panelde **Ayarlar → Saat dilimi**'ne de kaydedin; yoksa o
+iki gece yarısının arasında gezen herkes günde iki kez sayılır.
 
 **IANA adı yazın** (`Europe/Istanbul`), ofset değil. `Local` kabul
 edilmiyor: "sunucu hangi dilimdeyse" bir gün tanımı değildir ve kurulum

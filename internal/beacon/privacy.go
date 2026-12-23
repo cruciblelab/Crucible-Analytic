@@ -8,9 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"sort"
-	"strconv"
 	"strings"
-	"time"
 
 	"github.com/cruciblelab/crucible-analytic/internal/logging"
 	"github.com/cruciblelab/crucible-analytic/internal/privacy"
@@ -65,30 +63,6 @@ type privacyResponse struct {
 	// several, rather than listing them: the list is the customer's
 	// business and a visitor did not ask which other sites exist.
 	Site string `json:"site,omitempty"`
-}
-
-// RotatesHuman is the rotation period in words, for the page.
-//
-// A method on the response rather than a field on privacy.Notice: the
-// JSON carries the number of seconds, which is what a customer's own
-// template wants, and turning it into a phrase is a rendering decision
-// that belongs beside the rendering.
-//
-// Only the shapes this product actually configures are given words.
-// Anything else falls back to the duration's own form, which is ugly and
-// correct - a page that guessed "her 36 saatte bir" as "her gün" would
-// be a disclosure that rounds.
-func (p privacyResponse) RotatesHuman() string {
-	switch d := p.IdentifierRotatesEvery; {
-	case d == 24*time.Hour:
-		return "günde"
-	case d%(24*time.Hour) == 0:
-		return "her " + strconv.Itoa(int(d/(24*time.Hour))) + " günde"
-	case d%time.Hour == 0:
-		return "her " + strconv.Itoa(int(d/time.Hour)) + " saatte"
-	default:
-		return "her " + d.String() + "'de"
-	}
 }
 
 // EffectiveSinceHuman is the day the mode's setting was last written, as
@@ -166,7 +140,7 @@ func (s *Server) privacyNotice() privacyResponse {
 	sort.Strings(stored)
 
 	out := privacyResponse{
-		Notice: privacy.NewNotice(s.ipMode(), s.visitors().period()),
+		Notice: privacy.NewNotice(s.ipMode(), s.visitors().Zone().String()),
 		Stored: stored,
 	}
 	if len(s.Sites) == 1 {
@@ -194,8 +168,7 @@ func (s *Server) privacyNotice() privacyResponse {
 //
 // A method rather than a second stored field: what is stored is the
 // address, and whether it is written as mailto: is a rendering decision
-// that belongs beside the rendering - the same reasoning as
-// RotatesHuman.
+// that belongs beside the rendering.
 func (p privacyResponse) ContactHref() string {
 	if privacy.ContactIsMailbox(p.Contact) {
 		return "mailto:" + p.Contact
@@ -397,9 +370,9 @@ ya da aynı operatörden gelen iki kişi bu kurulumda aynı görünür.</p>
 
 <h2>Çerez yok</h2>
 <p>Bu ölçüm hiçbir çerez kullanmıyor. Ziyaretçi kimliği, sunucunun
-belleğinde tuttuğu ve <strong>{{.RotatesHuman}}</strong> bir kez
-yenilediği bir sırdan türetiliyor. O sır hiçbir yere yazılmıyor ve
-yenilendiğinde kayboluyor.</p>
+belleğinde tuttuğu ve <strong>her gün gece yarısı</strong>
+({{.IdentifierRotatesZone}} saatiyle) unuttuğu bir sırdan türetiliyor. O
+sır hiçbir yere yazılmıyor; ertesi gün yenisi rastgele üretiliyor.</p>
 
 <h2>Ne saklanıyor</h2>
 <p class="not">Aşağıdakiler veritabanı sütunlarının adları — bu kurulumun
@@ -409,7 +382,7 @@ olduğu için, adresle ilgili ikisinin ne tuttuğu yanlarında yazıyor.</p>
 
 <h2>Silme talebi neden yok</h2>
 <p class="not">Bu sistemde size ait bir kayıt kümesini gösterebilecek
-kalıcı bir kimlik tutulmuyor. Günün sırrı yenilendikten sonra hangi
+kalıcı bir kimlik tutulmuyor. Günün sırrı unutulduktan sonra hangi
 satırların sizin olduğunu <em>kimse</em> gösteremez — bu kurulumu işleten
 kişi de gösteremez. Yani teslim edilecek bir küme yok, silinecek bir küme
 de yok.</p>
