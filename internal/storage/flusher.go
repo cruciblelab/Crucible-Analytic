@@ -124,6 +124,20 @@ func (p *Pause) SetUntil(end, now time.Time) {
 	// as it ended, so a flush that has not yet passed it still holds it.
 }
 
+// StartedInto applies the first pause setting a process hears of: paused
+// until end since before the process began, or not at all if end is the
+// zero time.
+//
+// For the span between starting and hearing, which is nothing when the
+// database is there and as long as its outage when it is not. Whatever
+// was served in it is still unwritten, and the panel has said since
+// before it was served that it should not be written.
+func (p *Pause) StartedInto(end time.Time) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.from, p.until = time.Time{}, end
+}
+
 // Holds reports whether a row last seen at seen belongs to the pause.
 func (p *Pause) Holds(seen time.Time) bool {
 	if p == nil {

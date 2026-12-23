@@ -52,27 +52,49 @@ type Writer struct {
 	failed  atomic.Uint64
 }
 
-// NewWriter opens a connection pool to databaseURL and verifies it's
-// reachable. It does not create or migrate the schema - apply schema.sql
-// once, separately, before running the collector.
-func NewWriter(ctx context.Context, databaseURL string) (*Writer, error) {
+// OpenWriter prepares a Writer for databaseURL without asking whether the
+// database answers: the only error is a databaseURL that cannot be read.
+// Nothing may be written until Check has succeeded.
+//
+// Apart from Check because the collector serves the customer's site
+// whether or not there is a database (collector.AwaitStorage).
+func OpenWriter(ctx context.Context, databaseURL string) (*Writer, error) {
 	pool, err := resources.Open(ctx, databaseURL)
 	if err != nil {
 		return nil, fmt.Errorf("storage: create pool: %w", err)
 	}
-	if err := pool.Ping(ctx); err != nil {
-		pool.Close()
-		return nil, fmt.Errorf("storage: ping database: %w", err)
+	return &Writer{pool: pool}, nil
+}
+
+// NewWriter is OpenWriter and Check in one, for a caller that has nothing
+// to do without the database. Neither creates or migrates the schema -
+// apply schema.sql once, separately, before running the collector.
+func NewWriter(ctx context.Context, databaseURL string) (*Writer, error) {
+	w, err := OpenWriter(ctx, databaseURL)
+	if err != nil {
+		return nil, err
+	}
+	if err := w.Check(ctx); err != nil {
+		w.Close()
+		return nil, err
+	}
+	return w, nil
+}
+
+// Check asks whether this Writer's rows can be written: the database
+// answers, and its table has the columns this build names.
+func (w *Writer) Check(ctx context.Context) error {
+	if err := w.pool.Ping(ctx); err != nil {
+		return fmt.Errorf("storage: ping database: %w", err)
 	}
 	// Ping proved the database answers. It proved nothing about the
 	// shape of this table, and the difference costs rows: measured, a
 	// collector missing one column starts, reports healthy, and drops
 	// every batch it is handed. See internal/schemaver.
-	if err := schemaver.RequireColumns(ctx, pool, tableName, columns); err != nil {
-		pool.Close()
-		return nil, fmt.Errorf("storage: %w", err)
+	if err := schemaver.RequireColumns(ctx, w.pool, tableName, columns); err != nil {
+		return fmt.Errorf("storage: %w", err)
 	}
-	return &Writer{pool: pool}, nil
+	return nil
 }
 
 // WriteRows batch-inserts rows via COPY and returns how many were written.

@@ -3,6 +3,7 @@ package resources
 import (
 	"context"
 	"runtime"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -81,7 +82,23 @@ func ParseConfig(dsn string) (*PoolConfig, error) {
 	if cfg.MinConns > cfg.MaxConns {
 		cfg.MaxConns = cfg.MinConns
 	}
+	boundConnecting(cfg)
 	return &PoolConfig{Config: cfg}, nil
+}
+
+// connectTimeout is how long one connection may take to be made, unless
+// the DSN says connect_timeout. pgx sets no limit of its own, so a host
+// that takes the connection and never answers - a firewall that drops
+// packets, a machine that is hanging - held whoever asked for minutes.
+// It also held the process that wanted to stop: closing a pool waits for
+// the connection being made, and a collector that has not stopped has not
+// been started again either.
+const connectTimeout = 5 * time.Second
+
+func boundConnecting(cfg *pgxpool.Config) {
+	if cfg.ConnConfig.ConnectTimeout == 0 {
+		cfg.ConnConfig.ConnectTimeout = connectTimeout
+	}
 }
 
 // namesPoolMaxConns reports whether the DSN sets the pool size itself.
@@ -138,6 +155,7 @@ func OpenMonitor(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
 	}
 	cfg.MaxConns = monitorMaxConns
 	cfg.MinConns = monitorMinConns
+	boundConnecting(cfg)
 	return pgxpool.NewWithConfig(ctx, cfg)
 }
 

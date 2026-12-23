@@ -143,8 +143,14 @@ func (r *Resolver) logger() *slog.Logger {
 	return slog.Default()
 }
 
-// NewResolver opens a connection pool to databaseURL and verifies it's
-// reachable, exactly like storage.NewWriter - it does not create or
+// NewResolver prepares a connection pool to databaseURL without asking
+// whether the database answers. Lookups are answered from memory and the
+// datasets come from the network or a directory, so a database that is
+// away at startup costs the stored copy and the fetch log, not the
+// country and ASN rules - which a resolver refused here would have
+// switched off for the life of the process.
+//
+// It does not create or
 // migrate the ip_country_ranges/ip_asn_ranges tables. Apply
 // asnlookup/schema.sql once, manually, before setting
 // asn_lookup.enabled = true (see the README); like the rest of this
@@ -162,10 +168,6 @@ func NewResolver(ctx context.Context, databaseURL string, cache CacheConfig, loc
 	pool, err := resources.Open(ctx, databaseURL)
 	if err != nil {
 		return nil, fmt.Errorf("asnlookup: create pool: %w", err)
-	}
-	if err := pool.Ping(ctx); err != nil {
-		pool.Close()
-		return nil, fmt.Errorf("asnlookup: ping database: %w", err)
 	}
 	return &Resolver{
 		pool:         pool,

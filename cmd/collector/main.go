@@ -46,6 +46,12 @@ type proxyServer interface {
 	ListenAndServe(ctx context.Context) error
 }
 
+// settingsFirstRead bounds the read of the panel's settings that happens
+// before the listener opens. A database on the same machine answers in
+// milliseconds; one that is down refuses at once; this is for the host
+// that drops packets and answers nothing.
+const settingsFirstRead = 2 * time.Second
+
 // version is stamped at build time:
 //
 //	go build -ldflags "-X main.version=$(git describe --tags --always)" ./cmd/collector
@@ -147,9 +153,14 @@ func main() {
 
 	store := ratestore.NewMemoryRateStore(cfg.Cache.WindowSize(), cfg.Cache.TTL(), cfg.Cache.CleanupInterval())
 
-	writer, err := storage.NewWriter(ctx, cfg.Storage.TimescaleDSN)
+	// Opened, not asked. This process is the front door of the customer's
+	// website, so a database that is away costs the measurements and not
+	// the site: the only failure here is a DSN that cannot be read, which
+	// is a mistake in the file. Whether the database can be used is found
+	// out beside the traffic, below (collector.AwaitStorage).
+	writer, err := storage.OpenWriter(ctx, cfg.Storage.TimescaleDSN)
 	if err != nil {
-		logger.Error("failed to connect to TimescaleDB", "err", err)
+		logger.Error("config error", "err", err)
 		store.Close()
 		os.Exit(1)
 	}
@@ -250,7 +261,6 @@ func main() {
 			}
 		},
 	})
-	go beat.Run(ctx)
 
 	// Restart requests from the panel (PLAN §4, #38). On the monitoring
 	// pool, because a service whose work pool is exhausted is one a
@@ -266,16 +276,24 @@ func main() {
 		Exit:     func() { exit(restartreq.ErrRequested) },
 		Logger:   logger,
 	}
-	go restart.Run(ctx)
 	stopped := restartreq.LogStopping(ctx, logger)
 
-	// ASN/country lookup is entirely optional and additive - unlike the
-	// TimescaleDB connection above, a failure to set it up here doesn't
-	// take down the collector's core purpose (proxying, fingerprinting,
-	// scoring, storage all work fine without it), so it's logged and
-	// skipped rather than fatal. Built before the flusher below so it can
-	// be wired in as the flusher's row-enrichment source (see the nil
-	// check right before constructing flusher).
+	// storageReady closes when rows can be written and the settings that
+	// decide what is in them have been read (collector.ReadyToRecord).
+	// Everything that needs the database waits for that, and nothing the
+	// site needs does.
+	//
+	// The heartbeat waits too. Its row is what the health page and an
+	// upgrade's rollback read as "this collector works" (relupdate), and a
+	// collector that is recording nothing must not say so.
+	storageReady := make(chan struct{})
+
+	// ASN/country lookup is entirely optional and additive: a failure to
+	// set it up here doesn't take down the collector's core purpose
+	// (proxying, fingerprinting, scoring, storage all work fine without
+	// it), so it's logged and skipped rather than fatal. Built before the
+	// flusher below so it can be wired in as the flusher's row-enrichment
+	// source (see the nil check right before constructing flusher).
 	var lookup *asnlookup.Resolver
 	if cfg.ASNLookup.Enabled {
 		lookup, err = asnlookup.NewResolver(ctx, cfg.Storage.TimescaleDSN, asnlookup.CacheConfig{
@@ -351,6 +369,11 @@ func main() {
 	retentionDone := make(chan struct{})
 	go func() {
 		defer close(retentionDone)
+		select {
+		case <-storageReady:
+		case <-ctx.Done():
+			return
+		}
 
 		manager, err := retention.NewManager(writer.Pool(), retention.TableTrafficSnapshots)
 		if err != nil {
@@ -415,9 +438,18 @@ func main() {
 		}
 	}()
 
+	// recordable closes when the settings read with storageReady have been
+	// applied, the pause and the address mode among them: the first row
+	// after an outage obeys the panel, not the file.
+	recordable := make(chan struct{})
 	flusherDone := make(chan struct{})
 	go func() {
 		defer close(flusherDone)
+		select {
+		case <-recordable:
+		case <-ctx.Done():
+			return
+		}
 		flusher.Run(ctx)
 	}()
 
@@ -429,11 +461,19 @@ func main() {
 	// Optional, exactly as in the beacon: a deployment that never runs
 	// GRANT SELECT ON panel_settings keeps working from its file, which
 	// is why a failure here is logged rather than fatal.
+	//
+	// Read once before the listener opens, so that a limit or a blocked
+	// country set in the panel holds from the first connection - and for
+	// no longer than settingsFirstRead, because the site is waiting. A
+	// database that cannot answer by then leaves the file's values in
+	// force until it can.
 	settingsCtx, stopSettings := context.WithCancel(context.Background())
-	live := settings.New(settingsCtx, writer.Pool(), settings.Config{
+	firstRead, firstReadDone := context.WithTimeout(settingsCtx, settingsFirstRead)
+	live := settings.New(firstRead, writer.Pool(), settings.Config{
 		Interval: cfg.Settings.Interval(),
 		Logger:   logger,
 	})
+	firstReadDone()
 
 	lim := limiter.New(cfg.Limits.LiveLimits(nil))
 
@@ -446,6 +486,7 @@ func main() {
 	lastIPMode := cfg.Privacy.IPMode()
 	var lastPause time.Time
 	lastPaused := false
+	pauseHeard := false
 
 	// # Every setting below is applied on every poll, and compared only
 	// to decide whether to say so
@@ -507,10 +548,9 @@ func main() {
 
 		// Recording for this site (PLAN §4, #3).
 		//
-		// In force before any traffic: the first call is above the
-		// listener, so a collector restarted during a pause records
-		// nothing it should not. (The flusher is already running then,
-		// with an empty rate store - nothing has been proxied yet.)
+		// In force before any row: the flusher starts after a read of
+		// these settings (recordable), so a collector restarted during a
+		// pause records nothing it should not.
 		//
 		// Logged on both edges, the end included when the time simply
 		// runs out. A stretch of missing rows is the first thing somebody
@@ -526,7 +566,15 @@ func main() {
 			logger.Info("recording resumed", "site", cfg.SiteID)
 		}
 		lastPause, lastPaused = until, paused
-		pause.SetUntil(until, now)
+		switch {
+		case !live.Loaded():
+			// Nothing has been heard yet, a pause or its absence.
+		case !pauseHeard:
+			pauseHeard = true
+			pause.StartedInto(until)
+		default:
+			pause.SetUntil(until, now)
+		}
 
 		// The blocklist. Logged at Info for the same reason as the
 		// limits and more so: this one refuses traffic outright, and
@@ -597,15 +645,29 @@ func main() {
 	}
 	applySettings()
 
+	go func() {
+		if !collector.AwaitStorage(ctx, collector.ReadyToRecord(writer.Check, live.Refresh), logger) {
+			return
+		}
+		go beat.Run(ctx)
+		go restart.Run(ctx)
+		close(storageReady)
+	}()
+
 	settingsDone := make(chan struct{})
 	go func() {
 		defer close(settingsDone)
 		ticker := time.NewTicker(cfg.Settings.Interval())
 		defer ticker.Stop()
+		ready := storageReady
 		for {
 			select {
 			case <-settingsCtx.Done():
 				return
+			case <-ready:
+				ready = nil
+				applySettings()
+				close(recordable)
 			case <-ticker.C:
 				if err := live.Refresh(settingsCtx); err != nil {
 					// The last known values stay in force. Resetting to

@@ -54,12 +54,9 @@ const RestartGateAction = "process:restart"
 
 // RestartSpacing is how often one service may be asked.
 //
-// Once a minute. The supervisors this project ships restart a service
-// that exits on its own, and systemd stops doing that after five starts
-// inside its own sixty-second window (StartLimitBurst); one request a
-// minute keeps a person pressing the button far from that edge, so the
-// button can never leave a unit in the failed state its supervisor gives
-// up on.
+// Once a minute. A restart of the collector is a moment without the
+// customer's site, so a button pressed out of impatience must not become
+// a row of them.
 //
 // It is also how long the page calls a request "waiting": the watcher
 // asks every five seconds and a clean exit is bounded at ten, so a

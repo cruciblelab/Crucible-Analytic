@@ -14,7 +14,6 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/cruciblelab/crucible-analytic/internal/panel"
 	"github.com/cruciblelab/crucible-analytic/internal/proxy"
 )
 
@@ -34,11 +33,11 @@ import (
 //
 //   - its systemd unit says Restart=always, in [Service];
 //   - its compose service says restart: unless-stopped;
-//   - the unit's start limit cannot be reached by the panel's button
-//     alone: within StartLimitIntervalSec, requests spaced RestartSpacing
-//     apart start the unit at most interval/spacing + 1 times, and that
-//     must stay below StartLimitBurst, or a person pressing the button
-//     leaves the unit in the failed state systemd gives up on.
+//   - systemd never stops trying: StartLimitIntervalSec=0 in [Unit]. With
+//     a limit, a database that took eleven seconds longer to come up than
+//     the services left all of them stopped until a person started them -
+//     the collector, and so the customer's site, among them - and so did
+//     a person pressing the panel's button often enough.
 
 func TestEveryRestartableServiceIsRestartedByItsSupervisor(t *testing.T) {
 	root := repoRoot(t)
@@ -74,16 +73,10 @@ func TestEveryRestartableServiceIsRestartedByItsSupervisor(t *testing.T) {
 				unit, name, got)
 		}
 
-		burst, interval, ok := startLimit(t, unit, sections["Unit"])
-		if !ok {
-			continue
-		}
-		starts := int(interval/panel.RestartSpacing) + 1
-		if starts >= burst {
-			t.Errorf("%s: StartLimitBurst=%d in %s, and requests the panel spaces %s apart "+
-				"start the unit up to %d times in that window.\nPressing the button would "+
-				"leave the unit failed; the burst must stay above %d",
-				unit, burst, interval, panel.RestartSpacing, starts, starts)
+		if got := sections["Unit"]["StartLimitIntervalSec"]; got != "0" {
+			t.Errorf("%s says StartLimitIntervalSec=%q in [Unit], want \"0\".\nAnything else, "+
+				"its absence included, is a number of failures after which systemd leaves %s "+
+				"stopped for good", unit, got, name)
 		}
 	}
 
@@ -230,32 +223,6 @@ func unitSections(body []byte) map[string]map[string]string {
 		out[section][strings.TrimSpace(key)] = strings.TrimSpace(value)
 	}
 	return out
-}
-
-// startLimit reads StartLimitBurst and StartLimitIntervalSec from a
-// unit's [Unit] section - the only section systemd reads them from.
-func startLimit(t *testing.T, unit string, section map[string]string) (int, time.Duration, bool) {
-	t.Helper()
-	b, i := section["StartLimitBurst"], section["StartLimitIntervalSec"]
-	if b == "" || i == "" {
-		t.Errorf("%s has no StartLimitBurst/StartLimitIntervalSec in [Unit] (burst %q, "+
-			"interval %q); the restart button's distance from the start limit is unknown",
-			unit, b, i)
-		return 0, 0, false
-	}
-	burst, err := strconv.Atoi(b)
-	if err != nil {
-		t.Errorf("%s: StartLimitBurst=%q is not a number", unit, b)
-		return 0, 0, false
-	}
-	// Seconds, bare or with an "s": the spelling these units use. Any
-	// other spelling is refused rather than guessed at.
-	secs, err := strconv.Atoi(strings.TrimSuffix(i, "s"))
-	if err != nil {
-		t.Errorf("%s: StartLimitIntervalSec=%q is not a number of seconds this test reads", unit, i)
-		return 0, 0, false
-	}
-	return burst, time.Duration(secs) * time.Second, true
 }
 
 // firstWord is the program a compose command runs: the first element of

@@ -137,11 +137,19 @@ func (r *Resolver) newFetchRecord(src ipsources.Source, family string,
 	return rec
 }
 
+// recordTimeout bounds one row of the fetch log.
+const recordTimeout = 10 * time.Second
+
 // recordFetch writes one row, best-effort.
 func (r *Resolver) recordFetch(ctx context.Context, rec fetchRecord) {
 	if r.pool == nil || r.SkipRangePersistence {
 		return
 	}
+	// Bounded, because the tables this fetch produced are not in use until
+	// it returns: a database host that drops packets would hold them back
+	// for minutes.
+	ctx, cancel := context.WithTimeout(ctx, recordTimeout)
+	defer cancel()
 	_, err := r.pool.Exec(ctx, `
 		INSERT INTO ip_range_fetches
 		  (started_at, finished_at, source_id, kind, family, origin,

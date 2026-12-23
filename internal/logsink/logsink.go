@@ -240,14 +240,23 @@ func New(pool *pgxpool.Pool, cfg Config) *Sink {
 	return s
 }
 
-// Close stops the writer, draining what is already buffered.
+// closeWait bounds Close. A database that does not answer costs each
+// buffered line its own timeout, and there may be 512 of them.
+const closeWait = 5 * time.Second
+
+// Close stops the writer, draining what is already buffered for as long as
+// closeWait: a service that is stopping is one its supervisor starts again
+// only when it has stopped.
 //
 // Safe to call twice, because a service shutting down has more than one
 // path that wants to.
 func (s *Sink) Close() {
 	s.once.Do(func() {
 		close(s.records)
-		<-s.done
+		select {
+		case <-s.done:
+		case <-time.After(closeWait):
+		}
 	})
 }
 

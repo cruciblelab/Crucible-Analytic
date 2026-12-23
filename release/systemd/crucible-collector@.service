@@ -15,8 +15,7 @@ Description=Crucible Analytic collector (%i)
 Documentation=file:/opt/crucible-analytic/KURULUM.md
 After=network-online.target postgresql.service
 Wants=network-online.target
-StartLimitBurst=5
-StartLimitIntervalSec=60
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
