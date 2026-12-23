@@ -38,10 +38,9 @@ func seedEnriched(t *testing.T, site string, when time.Time) {
 	// As the collector: these are its rows.
 	pool := testdb.Pool(t, testdb.Collector)
 	t.Cleanup(pool.Close)
-	t.Cleanup(func() {
-		_, _ = pool.Exec(context.Background(),
-			`DELETE FROM traffic_snapshots WHERE site_id = $1`, site)
-	})
+	// Cleared as the owner: the collector may not delete, and this used to
+	// ask it to, throw the refusal away and leave the rows behind.
+	testdb.CleanSite(t, testdb.Admin(t), site)
 
 	rows := []struct {
 		ip       string
@@ -638,10 +637,7 @@ func TestOneAddressWithTwoFingerprintsNamesTheFlaggedOne(t *testing.T) {
 	when := time.Now().Add(-3 * time.Hour)
 	pool := testdb.Pool(t, testdb.Collector)
 	t.Cleanup(pool.Close)
-	t.Cleanup(func() {
-		_, _ = pool.Exec(context.Background(),
-			`DELETE FROM traffic_snapshots WHERE site_id = $1`, site)
-	})
+	testdb.CleanSite(t, testdb.Admin(t), site)
 	rows := []struct {
 		ja4      string
 		knownBot bool
