@@ -194,3 +194,20 @@ func TestClientIP_ReadsEveryForwardedLine(t *testing.T) {
 		t.Errorf("ClientIP = %v from two X-Real-IP lines, want the peer", got)
 	}
 }
+
+func TestClaim_SaysEveryLineAndNamesTheHeader(t *testing.T) {
+	for _, c := range []struct {
+		name          string
+		header        http.Header
+		claim, source string
+	}{
+		{"two lines", http.Header{"X-Forwarded-For": {"203.0.113.9", "198.51.100.7"}}, "203.0.113.9, 198.51.100.7", "X-Forwarded-For"},
+		{"both headers", http.Header{"X-Forwarded-For": {"203.0.113.9"}, "X-Real-Ip": {"198.51.100.7"}}, "203.0.113.9", "X-Forwarded-For"},
+		{"an empty one", http.Header{"X-Forwarded-For": {""}, "X-Real-Ip": {"198.51.100.7"}}, "198.51.100.7", "X-Real-IP"},
+		{"neither", http.Header{}, "", "X-Real-IP"},
+	} {
+		if claim, source := Claim(c.header); claim != c.claim || source != c.source {
+			t.Errorf("%s: Claim = %q from %q, want %q from %q", c.name, claim, source, c.claim, c.source)
+		}
+	}
+}

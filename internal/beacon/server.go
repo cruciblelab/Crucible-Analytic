@@ -706,11 +706,7 @@ func (s *Server) logForwardedClaim(r *http.Request) {
 	if !s.logger().Enabled(r.Context(), slog.LevelDebug) {
 		return
 	}
-	claim := r.Header.Get("X-Forwarded-For")
-	source := "X-Forwarded-For"
-	if claim == "" {
-		claim, source = r.Header.Get("X-Real-IP"), "X-Real-IP"
-	}
+	claim, source := clientip.Claim(r.Header)
 	if claim == "" {
 		return
 	}

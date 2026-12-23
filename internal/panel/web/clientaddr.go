@@ -50,10 +50,7 @@ func (s *Server) clientAddr(r *http.Request) netip.Addr {
 // sent the header by anybody and a line per request would be theirs to
 // write.
 func (s *Server) warnUntrustedForward(r *http.Request) {
-	claim := r.Header.Get("X-Forwarded-For")
-	if claim == "" {
-		claim = r.Header.Get("X-Real-IP")
-	}
+	claim, _ := clientip.Claim(r.Header)
 	if claim == "" {
 		return
 	}

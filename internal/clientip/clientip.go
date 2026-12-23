@@ -103,6 +103,20 @@ func (c Resolver) Trusts(ip netip.Addr) bool {
 	return false
 }
 
+// Claim is what a request's forwarding headers say, for a log line about
+// not believing them, and the header it came from; "" when it has none.
+//
+// Every line of X-Forwarded-For, as ClientIP reads it: the first line
+// alone is the client's own when the proxy added a second.
+func Claim(h http.Header) (claim, header string) {
+	if lines := h.Values("X-Forwarded-For"); len(lines) > 0 {
+		if claim = strings.Join(lines, ", "); claim != "" {
+			return claim, "X-Forwarded-For"
+		}
+	}
+	return strings.Join(h.Values("X-Real-IP"), ", "), "X-Real-IP"
+}
+
 // Peer parses http.Request.RemoteAddr, which is always host:port for
 // TCP listeners.
 func Peer(remoteAddr string) (netip.Addr, bool) {
