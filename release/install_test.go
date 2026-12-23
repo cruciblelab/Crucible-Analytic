@@ -1665,6 +1665,80 @@ func TestTheInstallWritesTheDirectoriesItWasGiven(t *testing.T) {
 	}
 }
 
+// TestReinstallingLeavesEveryConfigurationAsItWas.
+//
+// KURULUM.md 13.5 tells somebody moving to a new version to run
+// install.sh again and says it does not touch the configuration. It did:
+// the pass that points a fresh file at LOG_DIR and STATE_DIR ran over
+// every file on every run, and its pattern for the log directory named no
+// table - so `[backup] dir` became the log directory, and every path an
+// operator had chosen went back to the default. The backups then went
+// wherever the logs were, and nothing said so.
+//
+// Every path is customised rather than the two known ones, commented
+// `dir` lines included, so a third rewrite of the same kind fails here.
+func TestReinstallingLeavesEveryConfigurationAsItWas(t *testing.T) {
+	const db = "ca_reinstall_conf_test"
+	demoteServiceSuperusers(t)
+	scratchDatabase(t, db)
+
+	conf := t.TempDir()
+	where := []string{"CONF_DIR=" + conf, "LOG_DIR=" + t.TempDir(), "STATE_DIR=" + t.TempDir()}
+	if out, ok := runInstall(t, db, where...); !ok {
+		t.Fatalf("the first install failed:\n%s", out)
+	}
+
+	path := regexp.MustCompile(`(?m)^(?:# )?(\w+) = "(?:/[^"]*)?"$`)
+	before := map[string]string{}
+	files, err := filepath.Glob(filepath.Join(conf, "*.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	backupDir := false
+	for _, f := range files {
+		name := filepath.Base(f)
+		n := 0
+		body := path.ReplaceAllStringFunc(readFileAt(t, f), func(line string) string {
+			m := path.FindStringSubmatch(line)
+			if !strings.Contains(line, `"/`) && m[1] != "dir" {
+				return line
+			}
+			n++
+			return fmt.Sprintf("%s = \"/srv/kendi/%s-%d\"", m[1], strings.TrimSuffix(name, ".toml"), n)
+		})
+		if name == "upgrader.toml" {
+			body = strings.Replace(body, "\n# [backup]\n", "\n[backup]\n", 1)
+			_, backup, _ := strings.Cut(body, "\n[backup]\n")
+			backupDir = strings.Contains(backup, "\ndir = \"/srv/kendi/")
+		}
+		if err := os.WriteFile(f, []byte(body), 0o640); err != nil {
+			t.Fatal(err)
+		}
+		before[name] = body
+	}
+	if len(before) != 5 || !backupDir {
+		t.Fatalf("customised %d files, [backup] dir among them: %v; want 5 and true, or this "+
+			"test is not asking about the key that was lost", len(before), backupDir)
+	}
+
+	if out, ok := runInstall(t, db, where...); !ok {
+		t.Fatalf("the second install failed:\n%s", out)
+	}
+	for name, want := range before {
+		got := strings.Split(readFileAt(t, filepath.Join(conf, name)), "\n")
+		for i, line := range strings.Split(want, "\n") {
+			if i >= len(got) || got[i] != line {
+				after := "(gone)"
+				if i < len(got) {
+					after = got[i]
+				}
+				t.Errorf("%s line %d was %q and is %q after installing again",
+					name, i+1, line, after)
+			}
+		}
+	}
+}
+
 // tomlValue reads one bare key's string value out of a TOML file.
 //
 // Deliberately crude, and deliberately not a TOML parser: what is being

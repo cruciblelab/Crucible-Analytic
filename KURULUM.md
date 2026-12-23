@@ -2834,6 +2834,12 @@ cd docker && docker compose up -d
 Sonra **panelde Sağlık → Şema yükseltmesi**. Konteyner yığınında
 yükselticiyi çalıştıran ayrı bir servis var, aynı imajdan.
 
+**`conf` birimindeki dosyalarda yaptığınız değişiklikler korunur.** `init`
+her imaj güncellemesinde yeniden koşar, ama yalnız kendi oluşturduğu
+dosyayı konteynere uyarlar. `.env`'deki `SITE_ID` ya da `SITE_BACKEND`
+satırını değiştirirseniz yeni değer dosyaya yazılır; değiştirmediyseniz
+dosyadaki kalır.
+
 **`.env`'e dokunmayın, `CA_IMAGE` satırı dışında.** `POSTGRES_PASSWORD`
 o dosyada duruyor ve veritabanı birimi onu bekliyor; yenisini üretmek
 kendi servislerini kabul etmeyen bir yığın bırakır. `docker/setup.sh`

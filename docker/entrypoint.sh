@@ -70,6 +70,33 @@ run_service() {
     exec "${binary}" -config "${config}" "$@"
 }
 
+# ours says whether a file is one this container's init is writing, see
+# the marker in do_init.
+ours() {
+    [ -f "${CONF_DIR}/$1" ] && grep -qx "$1" "${CONF_DIR}/.init-pending" 2>/dev/null
+}
+
+# from_env <variable> <value> <file> <key> says whether a value out of
+# .env goes into the file: yes when the file is new, yes when .env has
+# changed since the last init, no otherwise.
+#
+# A stack from before this was recorded has nothing to compare with. Then
+# the file wins and a difference is said out loud, because one of the two
+# is not what this deployment is doing.
+from_env() {
+    [ -n "$2" ] && [ -f "${CONF_DIR}/$3" ] || return 1
+    ours "$3" && return 0
+    if [ -f "${CONF_DIR}/.init-env" ]; then
+        [ "$(sed -n "s|^$1=||p" "${CONF_DIR}/.init-env")" != "$2" ]
+        return
+    fi
+    if ! grep -E "^$4 = " "${CONF_DIR}/$3" | grep -qF "\"$2\""; then
+        echo "== $1 is \"$2\" and $3 says something else in $4. The file was left as it is;"
+        echo "   edit it if .env is the one that is right."
+    fi
+    return 1
+}
+
 # do_init runs the installer once, then adapts what it wrote to the fact
 # that this is a container.
 #
@@ -95,6 +122,25 @@ do_init() {
     # container, correctly and confusingly.
     db_host="$(printf '%s' "${SUPERUSER_DSN}" | sed -E 's|^[a-z+]+://||; s|^[^@]*@||; s|[/?].*$||')"
 
+    # Which files are this container's to adapt: the ones that are not
+    # there yet, plus the ones an init that died half way through left
+    # unadapted.
+    #
+    # This runs on every `docker compose up` that replaces the image, and
+    # the configuration lives in a volume that outlives it. The
+    # adjustments below used to be applied to every file every time, so an
+    # image update put back what somebody had edited: a second site added
+    # to the beacon's list was gone, and the beacon refused its events.
+    #
+    # Written down before install.sh creates anything, and removed after
+    # the last adjustment - a file that exists and still says 127.0.0.1 is
+    # exactly what a half-finished first run looks like, and it must not
+    # be taken for somebody's choice.
+    pending="${CONF_DIR}/.init-pending"
+    for f in collector.toml beacon.toml analytics-api.toml panel.toml upgrader.toml; do
+        [ -f "${CONF_DIR}/${f}" ] || printf '%s\n' "${f}" >> "${pending}"
+    done
+
     SUPERUSER_DSN="${SUPERUSER_DSN}" DB_NAME="${DB_NAME}" DB_HOST="${db_host}" \
         CONF_DIR="${CONF_DIR}" PREFIX=/opt/crucible-analytic \
         LOG_DIR=/var/log/crucible-analytic STATE_DIR=/var/lib/crucible-analytic \
@@ -112,14 +158,16 @@ do_init() {
     # logging.Config treats an empty dir as "stderr only", so this is a
     # supported setting rather than a container-only code path.
     for f in collector.toml beacon.toml analytics-api.toml panel.toml upgrader.toml; do
-        [ -f "${CONF_DIR}/${f}" ] || continue
+        ours "${f}" || continue
         # Any directory, not one spelled-out path. The first version
         # matched one spelled-out path, so the day that default
         # moved the substitution would have stopped matching and every
         # container's panel would have gone back to trying to write a
         # tree it cannot create - silently, because a sed that matches
         # nothing succeeds.
-        sed -i -E 's|^([[:space:]]*)dir = "/var/log/[^"]*"$|\1dir = ""|' "${CONF_DIR}/${f}"
+        #
+        # In [logging] and nowhere else: [backup] has a `dir` too.
+        sed -i -E '/^\[logging\]/,/^\[/ s|^([[:space:]]*)dir = "/var/log/[^"]*"$|\1dir = ""|' "${CONF_DIR}/${f}"
     done
 
     # 2. Listen on the container's own address, not its loopback.
@@ -140,7 +188,7 @@ do_init() {
     # in as many words. Publishing 8082 to the host would hand the read
     # API, bearer token and all, to the internet.
     for f in beacon.toml analytics-api.toml panel.toml; do
-        [ -f "${CONF_DIR}/${f}" ] || continue
+        ours "${f}" || continue
         sed -i -E 's|^listen_addr = "127\.0\.0\.1:|listen_addr = "0.0.0.0:|' "${CONF_DIR}/${f}"
     done
 
@@ -150,7 +198,7 @@ do_init() {
     # panel reaching the read API over HTTP, for the same reason: the
     # example says 127.0.0.1, which inside the panel's container is the
     # panel.
-    if [ -f "${CONF_DIR}/panel.toml" ]; then
+    if ours panel.toml; then
         sed -i -E "s|^analytics_api_url = \"http://127\.0\.0\.1:([0-9]+)\"|analytics_api_url = \"http://${CA_API_HOST:-analytics-api}:\\1\"|" \
             "${CONF_DIR}/panel.toml"
     fi
@@ -161,13 +209,26 @@ do_init() {
     # backend means the customer's visitors get nothing - so neither is
     # guessed and neither is defaulted. Absent, the example's placeholder
     # stays and the service says what is wrong with it.
-    if [ -n "${CA_SITE_ID:-}" ] && [ -f "${CONF_DIR}/collector.toml" ]; then
+    #
+    # Unlike the adjustments above these can change later, because .env is
+    # where the operator says them. So each is written when the file is
+    # new or when .env itself says something new, and not merely because
+    # an init ran: a site or a backend edited in the file stays.
+    if from_env CA_SITE_ID "${CA_SITE_ID:-}" collector.toml site_id; then
         sed -i -E "s|^site_id = \".*\"|site_id = \"${CA_SITE_ID}\"|" "${CONF_DIR}/collector.toml"
+    fi
+    if from_env CA_SITE_ID "${CA_SITE_ID:-}" beacon.toml sites; then
         sed -i -E "s|^sites = \[.*\]|sites = [\"${CA_SITE_ID}\"]|" "${CONF_DIR}/beacon.toml"
     fi
-    if [ -n "${CA_BACKEND_ADDR:-}" ] && [ -f "${CONF_DIR}/collector.toml" ]; then
+    if from_env CA_BACKEND_ADDR "${CA_BACKEND_ADDR:-}" collector.toml backend_addr; then
         sed -i -E "s|^backend_addr = \".*\"|backend_addr = \"${CA_BACKEND_ADDR}\"|" "${CONF_DIR}/collector.toml"
     fi
+
+    # What .env said this time, for the next run to compare against, and
+    # then the marker goes: from here on the files are the operator's.
+    printf 'CA_SITE_ID=%s\nCA_BACKEND_ADDR=%s\n' "${CA_SITE_ID:-}" "${CA_BACKEND_ADDR:-}" \
+        > "${CONF_DIR}/.init-env"
+    rm -f "${pending}"
 
     echo "== container adjustments applied (stdout logging, container-local bind, service hostnames)"
 }

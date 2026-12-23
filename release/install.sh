@@ -796,10 +796,18 @@ if [ "${DRY_RUN}" -eq 0 ]; then
     mkdir -p "${LOG_DIR}" "${STATE_DIR}"
   fi
 
+  # Only in a file this run created, here and in the two rewrites below.
+  #
+  # A file that was already here holds what an operator chose, and
+  # re-running this script is how somebody moves to a new version. These
+  # used to run over every file on every run, so each upgrade by hand put
+  # every customised path back to the default. And the key was matched in
+  # any table: `[backup] dir` became the log directory, and the backups
+  # went on being written - there.
   for file in collector.toml beacon.toml analytics-api.toml panel.toml upgrader.toml; do
     f="${CONF_DIR}/${file}"
-    [ -f "${f}" ] || continue
-    sed -i -E "s|^([[:space:]]*)dir[[:space:]]*=[[:space:]]*\"[^\"]*\"|\1dir = \"${LOG_DIR}\"|" "${f}"
+    [ -n "${FRESH_CONF[${file}]:-}" ] || continue
+    sed -i -E "/^\[logging\]/,/^\[/ s|^([[:space:]]*)dir[[:space:]]*=[[:space:]]*\"[^\"]*\"|\1dir = \"${LOG_DIR}\"|" "${f}"
   done
 
   # ---- and where they keep the data they fetch ----
@@ -823,9 +831,8 @@ if [ "${DRY_RUN}" -eq 0 ]; then
   # deliberately, and writing them here would turn an off switch into a
   # surprise.
   #
-  # The basename is kept rather than assumed. An operator who pointed
-  # bot_data.path at a differently-named file chose that name, and this
-  # moves the directory, not their file.
+  # The basename is kept rather than assumed, so an example that renames
+  # the file does not need this line to know.
   #
   # Confined to the [bot_data] table by the address range rather than
   # trusting that `path` is unique in the file. It is today - the only
@@ -835,7 +842,7 @@ if [ "${DRY_RUN}" -eq 0 ]; then
   # edit.
   for file in collector.toml; do
     f="${CONF_DIR}/${file}"
-    [ -f "${f}" ] || continue
+    [ -n "${FRESH_CONF[${file}]:-}" ] || continue
     sed -i -E "/^\[bot_data\]/,/^\[/ s|^([[:space:]]*)path[[:space:]]*=[[:space:]]*\"[^\"]*/([^\"/]+)\"|\1path = \"${STATE_DIR}/\2\"|" "${f}"
   done
 
@@ -847,7 +854,7 @@ if [ "${DRY_RUN}" -eq 0 ]; then
   # above: only where the key is uncommented, and the basename is kept.
   for file in panel.toml analytics-api.toml; do
     f="${CONF_DIR}/${file}"
-    [ -f "${f}" ] || continue
+    [ -n "${FRESH_CONF[${file}]:-}" ] || continue
     sed -i -E "0,/^\[/ s|^([[:space:]]*)bot_data_path[[:space:]]*=[[:space:]]*\"[^\"]*/([^\"/]+)\"|\1bot_data_path = \"${STATE_DIR}/\2\"|" "${f}"
   done
 
