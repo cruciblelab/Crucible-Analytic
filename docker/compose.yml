@@ -35,6 +35,9 @@
 # rotate a key it finds, so `init` is safe to re-run - it is not safe to
 # delete that volume.
 
+# The name of a stack whose .env does not give one, which is every stack
+# brought up before setup.sh wrote COMPOSE_PROJECT_NAME. It stays as it
+# is: the volumes are found by it.
 name: crucible-analytic
 
 services:

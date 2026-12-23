@@ -145,6 +145,32 @@ kabul etmediği bir yığın bırakır ve bunu bir sonraki yeniden başlatmaya
 kadar hiçbir şey söylemez. Baştan başlamak istiyorsanız `--force`, ama o
 zaman mevcut veritabanı birimi de kullanılamaz.
 
+**Aynı makinede ikinci bir müşteri.** Her müşteri için ayrı bir klasöre
+klonlayın ve `setup.sh`'ı kendi `--site`'ıyla çalıştırın. Betik `.env`'e
+yığının adını da yazar (`COMPOSE_PROJECT_NAME=crucible-<site>`);
+konteynerlerle birimler bu adla ayrılır. Bu satır yokken bütün klasörler
+tek bir ad kullanıyordu, ve ikinci klasördeki `up -d` birinci müşterinin
+konteynerlerini değiştirip onun veritabanıyla çalışıyordu.
+
+- **Çalışan bir yığının `.env`'ine bu satırı eklemeyin, varsa
+  değiştirmeyin.** Compose birimleri adla buluyor; yeni bir ad boş
+  birimlerle açılır. Satırı olmayan eski yığınlar `crucible-analytic`
+  adıyla çalışmaya devam eder.
+- **443'ü iki yığın paylaşamaz.** Sunucuya müşteri başına bir IP adresi
+  verin ve adresi portun önüne yazın; beacon'ın portu da ayrı olmalı:
+
+  ```bash
+  ./docker/setup.sh --site ikinci --backend site:443 \
+      --collector-port 203.0.113.11:443 --beacon-port 127.0.0.1:8083
+  ```
+
+  İlk yığının `.env`'inde de `COLLECTOR_PORT` kendi adresini taşımalı
+  (`203.0.113.10:443`); yalnız `443` yazan yığın bütün adresleri tutar.
+  Tek IP'de alan adına göre dağıtan bir vekili (nginx `ssl_preread`,
+  HAProxy) collector'ların **önüne** koymayın: collector o zaman
+  ziyaretçinin değil vekilin adresini görür ve bütün ziyaretçiler tek
+  adrese iner. PROXY protokolü desteklenmiyor.
+
 `init` servisi bu kılavuzun 4., 5. ve 6. bölümlerini bir kez yapıyor:
 beş rol, bütün şemalar, GRANT'ler, sertleştirme, doğrulama, ve
 yapılandırma dosyalarını üretilmiş parolalarla yazma. Aynı

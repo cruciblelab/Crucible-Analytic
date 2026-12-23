@@ -99,6 +99,31 @@ case "${SITE}" in
   *[!A-Za-z0-9_-]*|"") die "site id ${SITE:-(empty)} may only carry letters, digits, _ and -" ;;
 esac
 
+# The compose project, which is what containers and volumes are named
+# after. One per site: with one name for every checkout, `up -d` for the
+# second customer replaced the first customer's containers and ran on the
+# first customer's volumes.
+#
+# Compose takes lower case only, so a site id that differs from another in
+# case alone gets its checksum behind it.
+lower="$(printf '%s' "${SITE}" | tr 'A-Z' 'a-z')"
+[ "${lower}" = "${SITE}" ] || lower="${lower}-$(printf '%s' "${SITE}" | cksum | cut -d' ' -f1)"
+PROJECT="crucible-${lower}"
+
+if [ -f "${TARGET}" ]; then
+  # --force over a stack that exists: it keeps the name it has been
+  # running under, which for a file older than this key is the one in
+  # compose.yml. A new name would come up beside it with empty volumes.
+  PROJECT="$(sed -n 's/^COMPOSE_PROJECT_NAME=//p' "${TARGET}" | tail -n 1)"
+  [ -n "${PROJECT}" ] || PROJECT="$(sed -n 's/^name: //p' "${HERE}/compose.yml")"
+elif command -v docker >/dev/null 2>&1 &&
+     docker volume inspect "${PROJECT}_db" >/dev/null 2>&1; then
+  die "this machine already has a stack named ${PROJECT}, with a database in it.
+
+    Two customers with one site id would share it. Give this one another
+    id with --site, or go to the checkout that stack was set up from."
+fi
+
 # The password is generated, never asked. A password a person types is a
 # password they reuse, and this one is never typed again by anybody: the
 # services get their own roles and their own generated passwords from the
@@ -116,6 +141,7 @@ cat > "${TARGET}" <<ENV
 # Written by docker/setup.sh. Every value here is documented in
 # .env.example, which stays the place the reasoning lives.
 
+COMPOSE_PROJECT_NAME=${PROJECT}
 POSTGRES_PASSWORD=${PASSWORD}
 SITE_ID=${SITE}
 SITE_BACKEND=${BACKEND}
@@ -127,6 +153,7 @@ ENV
 printf 'setup: wrote %s (mode 0600)\n' "${TARGET}"
 cat <<NEXT
 
+  stack         ${PROJECT}
   site id       ${SITE}
   proxying to   ${BACKEND}
   image         ${IMAGE}

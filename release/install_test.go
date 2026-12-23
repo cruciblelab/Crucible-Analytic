@@ -2281,6 +2281,109 @@ func TestTheContainerSetupRefusesToOverwrite(t *testing.T) {
 	}
 }
 
+// TestEveryCustomersStackHasItsOwnName: compose finds containers and
+// volumes by the project name, so two stacks under one name are one stack.
+// With the name written in compose.yml, a second checkout's `up -d`
+// replaced the first customer's containers and ran on their database.
+func TestEveryCustomersStackHasItsOwnName(t *testing.T) {
+	root := repoRoot(t)
+	dir := t.TempDir()
+	const old = "crucible-analytic"
+
+	setup := func(env, site string, more ...string) string {
+		t.Helper()
+		cmd := exec.Command("./docker/setup.sh", append([]string{"--site", site, "--backend", "site:443"}, more...)...)
+		cmd.Dir = root
+		cmd.Env = append(os.Environ(), "CA_ENV_FILE="+env)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("setup.sh --site %s: %v\n%s", site, err, out)
+		}
+		return envKeys(t, env)["COMPOSE_PROJECT_NAME"]
+	}
+
+	// What compose accepts as a name; it refuses to start with any other.
+	valid := regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
+	named := map[string]string{old: "a stack from before the name was written"}
+	for i, site := range []string{"magaza", "Magaza", "magaza-2", "_magaza", "MAGAZA"} {
+		name := setup(filepath.Join(dir, fmt.Sprint(i)), site)
+		if !valid.MatchString(name) {
+			t.Errorf("site %q gets the project name %q, which compose refuses", site, name)
+		}
+		if other, taken := named[name]; taken {
+			t.Errorf("site %q gets the project name %q, which is %s's", site, name, other)
+		}
+		named[name] = site
+	}
+
+	// A stack that is already running keeps its name, or its next `up -d`
+	// starts with empty volumes: without the key it is compose.yml's, and
+	// --force over the file changes neither.
+	compose, err := os.ReadFile(filepath.Join(root, "docker", "compose.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(compose), "\nname: "+old+"\n") {
+		t.Errorf("docker/compose.yml is no longer named %s, so every stack whose .env has "+
+			"no COMPOSE_PROJECT_NAME loses its volumes", old)
+	}
+	before := filepath.Join(dir, "before")
+	if err := os.WriteFile(before, []byte("POSTGRES_PASSWORD=x\nSITE_ID=magaza\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if name := setup(before, "magaza", "--force"); name != old {
+		t.Errorf("--force renamed a stack that ran as %s to %q", old, name)
+	}
+	first := filepath.Join(dir, "0")
+	if name := setup(first, "baska", "--force"); named[name] != "magaza" {
+		t.Errorf("--force renamed crucible-magaza to %q", name)
+	}
+
+	// And compose itself, where there is one: the name it settles on, and
+	// that the volumes carry it. Reading the files needs no daemon.
+	if exec.Command("docker", "compose", "version").Run() != nil {
+		t.Log("no docker compose here; what it makes of these files was not checked")
+		return
+	}
+	for env, want := range map[string]string{first: "crucible-magaza", filepath.Join(dir, "2"): "crucible-magaza-2"} {
+		cmd := exec.Command("docker", "compose", "--env-file", env, "-f", "compose.yml", "config")
+		cmd.Dir = filepath.Join(root, "docker")
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("docker compose config: %v\n%s", err, out)
+		}
+		for _, line := range []string{"name: " + want, "    name: " + want + "_conf", "    name: " + want + "_db"} {
+			if !strings.Contains("\n"+string(out), "\n"+line+"\n") {
+				t.Errorf("with %s's .env, compose does not say %q", want, line)
+			}
+		}
+	}
+}
+
+// TestASecondStackUnderATakenNameIsRefused: two checkouts whose operator
+// pressed enter at the same prompt get one site id, and so one name. The
+// volume is the evidence that somebody is already there.
+func TestASecondStackUnderATakenNameIsRefused(t *testing.T) {
+	bin := t.TempDir()
+	// A docker whose machine has crucible-musteri's database and no other.
+	if err := os.WriteFile(filepath.Join(bin, "docker"),
+		[]byte("#!/bin/sh\n[ \"$*\" = 'volume inspect crucible-musteri_db' ]\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for site, refused := range map[string]bool{"musteri": true, "musteri-2": false} {
+		env := filepath.Join(t.TempDir(), ".env")
+		cmd := exec.Command("./docker/setup.sh", "--site", site, "--backend", "site:443")
+		cmd.Dir = repoRoot(t)
+		cmd.Env = append(os.Environ(), "CA_ENV_FILE="+env, "PATH="+bin+":"+os.Getenv("PATH"))
+		out, err := cmd.CombinedOutput()
+		if (err != nil) != refused {
+			t.Errorf("site %s: %v, want refused: %v\n%s", site, err, refused, out)
+		}
+		if _, statErr := os.Stat(env); (statErr != nil) != refused {
+			t.Errorf("site %s: the .env is there: %v", site, statErr == nil)
+		}
+	}
+}
+
 // envKeys reads a KEY=VALUE file, ignoring comments and blank lines.
 func envKeys(t *testing.T, path string) map[string]string {
 	t.Helper()
