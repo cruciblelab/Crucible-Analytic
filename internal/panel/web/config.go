@@ -36,6 +36,16 @@ type RolesConfig struct {
 	Panel     string `toml:"panel"`
 }
 
+// DevAccessConfig is the operator's answer for a deployment on which no
+// account can approve developer access.
+type DevAccessConfig struct {
+	// ApproveFromShell lets -dev-link approve its own link, only while no
+	// account owns every site. Off by default: after the handover the
+	// developer comes in when the owner says so, and a deployment with
+	// one owner is not touched by this either way.
+	ApproveFromShell bool `toml:"approve_from_shell"`
+}
+
 // Config is the panel's own TOML file.
 //
 // Separate from the collector's, the beacon's and the API's for the
@@ -135,6 +145,9 @@ type Config struct {
 	// with legal weight. Absent means those settings cannot be changed
 	// from the panel by anyone, which is the safe direction.
 	DeveloperGate devgate.Config `toml:"developer_gate"`
+
+	// DevAccess is what -dev-link may do when nobody could approve it.
+	DevAccess DevAccessConfig `toml:"dev_access"`
 
 	// ServiceURLs maps a service name to a URL the setup wizard fetches
 	// to find out whether that service is answering.

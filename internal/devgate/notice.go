@@ -2,7 +2,6 @@ package devgate
 
 import (
 	"fmt"
-	"net"
 	"net/http"
 	"strings"
 	"time"
@@ -34,7 +33,7 @@ const (
 	NoticeNotConfigured = "Bu kurulumda geliştirici şifresi tanımlı değil, bu yüzden " +
 		"korumalı ayarlar değiştirilemez ve varsayılan (en korumacı) " +
 		"değerlerinde kalır. Tanımlamak sunucuya erişim gerektirir: " +
-		"yapılandırma dosyasındaki [developer] bölümüne password_hash eklenir."
+		"yapılandırma dosyasındaki [developer_gate] bölümüne password_hash eklenir."
 )
 
 // Explain turns a decision into the sentence to show the person who just
@@ -107,36 +106,4 @@ func FromRequest(r *http.Request) string {
 	// PostForm rather than Form: Form merges the URL query in, which is
 	// the one place this value must never be honoured.
 	return strings.TrimSpace(r.PostForm.Get(FormField))
-}
-
-// RequestFrom builds a gate Request from an HTTP request and a
-// server-decided action list.
-//
-// The actions are a parameter rather than something read from the
-// request on purpose. They are the server's own conclusion about what is
-// being changed; a request that could name the actions it wanted
-// authorized would be a request that authorizes itself, which is the
-// whole failure this gate exists to prevent.
-func RequestFrom(r *http.Request, actor string, actions ...string) Request {
-	return Request{
-		Actions:  actions,
-		Password: FromRequest(r),
-		Actor:    actor,
-		Peer:     PeerOf(r),
-	}
-}
-
-// PeerOf reports the immediate network peer of a request.
-//
-// Deliberately not X-Forwarded-For. This is the panel, reachable only by
-// people who have already authenticated, and a forwarding header is a
-// claim any of them can write. For a throttling counter and an audit
-// record, a value that cannot be forged is worth more than one that is
-// usually more precise.
-func PeerOf(r *http.Request) string {
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
-	}
-	return host
 }

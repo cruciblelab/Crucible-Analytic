@@ -185,16 +185,12 @@ func (s *Server) releasePost(r *http.Request, db releaseStore, lang *ui.Language
 	log := s.logger().With(logsink.OperationKey, op.ID())
 
 	var auth devgate.Authorization
-	if s.Gate != nil {
-		// Verified whatever the lock says, for the reason upgradePost
-		// gives: reading the password only when the lock is on leaks the
-		// lock's state to anybody who can watch the timing, and it is one
-		// hash either way.
-		result := s.Gate.Verify(r.Context(), devgate.RequestFrom(r,
-			access.Principal.Label, panel.ReleaseGateAction))
-		if result.OK() {
-			auth = result.For(panel.ReleaseGateAction)
-		}
+	// Verified whatever the lock says, for the reason upgradePost
+	// gives: reading the password only when the lock is on leaks the
+	// lock's state to anybody who can watch the timing, and it is one
+	// hash either way.
+	if result := s.askGate(r, access, panel.ReleaseGateAction); result.OK() {
+		auth = result.For(panel.ReleaseGateAction)
 	}
 
 	current := buildinfo.Version(s.Renderer.Version)

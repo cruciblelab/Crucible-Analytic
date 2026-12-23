@@ -745,12 +745,26 @@ kurulum sihirbazı (son adımı istediği sitelerin sahibini belirliyor),
 posta sunucusu (panelin gönderdiği davet bağlantıları oradan geçiyor) ve
 geliştirici erişimi onayı (onaylanan geliştirici her müşterinin verisine
 ulaşıyor). Birden çok müşteriniz varsa bunları siz yaparsınız.
-**Bugün bunun ölçülmüş bir sınırı var (2026-11-17):** siz panele geliştirici
-bağlantısıyla girersiniz, ve hesap açıldıktan sonra bağlantıyı kurulum adına
-konuşan biri onaylar. Her müşteri yalnız kendi sitesinin sahibiyse böyle
-biri yoktur: bağlantı onaylanamaz ve siz bu işlere ulaşamazsınız.
-Karar bekliyor (PLAN §W4d). O zamana kadar ya bir hesabı bilerek her
-sitenin sahibi yapın, ya da müşterileri ayrı kurulumlara ayırın. Sağlık
+**Kendi girişinizi de düşünün:** siz panele geliştirici bağlantısıyla
+girersiniz, ve hesap açıldıktan sonra bağlantıyı kurulum adına konuşan biri
+onaylar. Her müşteri yalnız kendi sitesinin sahibiyse böyle biri yoktur ve
+bağlantıyı kimse onaylayamaz. Üç yolu var: bir hesabı bilerek her sitenin
+sahibi yapmak, müşterileri ayrı kurulumlara ayırmak, ya da `panel.toml`'a
+
+```toml
+[dev_access]
+approve_from_shell = true
+```
+
+yazmak. Bu ayarla `panel -dev-link`, yalnız onaylayabilecek hiçbir hesap
+yokken, bağlantıyı kendisi onaylar ve denetim kaydına "sunucu kabuğu" diye
+yazar. Her sitenin sahibi olan bir hesap açıldığı anda bekleyen bağlantı da
+açık oturum da biter; onay yine ondan gelir. Varsayılan kapalıdır. Açarsanız
+müşterilerinize söyleyin: verilerine onlara sorulmadan ulaşabiliyorsunuz.
+
+Tek müşterili kurulumda sahibin sonradan eklediği site de onun olur; ekleyen
+kişi yeni sitenin sahibi yapılır. Başka birine davet gönderilmiş bir site
+bunun dışındadır. Sağlık
 sayfası her site sahibine okunur. İşlemleri (yedek, yedek kontrolü, yan
 veritabanına geri yükleme, IP veri kümesi yenileme, yeniden başlatma,
 şema yükseltmesi, sürüm güncellemesi) ve geri yükleme raporu (her tablonun

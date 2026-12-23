@@ -51,6 +51,9 @@ var membershipReadExceptions = map[string]string{
 	"Members": "the members page's own list, which returns both kinds and labels each " +
 		"with endedMembership - the negation of the filter, so the label and the door " +
 		"cannot mean different things",
+	"ownNewSites": "asks whether anybody was ever on a site, so as to leave it " +
+		"alone: a site whose only membership has ended is still somebody's, and " +
+		"the read can only withhold a grant",
 }
 
 // membershipTable is the table these rules are about.

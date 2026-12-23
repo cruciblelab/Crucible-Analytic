@@ -238,21 +238,34 @@ func (s *Store) OwnsEverySite(ctx context.Context, userID int64) (bool, error) {
 	return ownsEverySite(ctx, s.pool, userID)
 }
 
-func ownsEverySite(ctx context.Context, q rowQuerier, userID int64) (bool, error) {
-	var every bool
-	err := q.QueryRow(ctx, `
-		WITH sites AS (
+// everySiteOwnedBy is OwnsEverySite as an SQL condition on an account id:
+// one rule for "does this account" and "is there one" (deploymentHasOwner).
+func everySiteOwnedBy(user string) string {
+	return `(
+		SELECT coalesce(bool_and(EXISTS (
+			SELECT 1 FROM panel_site_members m
+			 WHERE m.site_id = sites.site_id AND m.user_id = ` + user + `
+			   AND m.role = 'owner' AND ` + liveMembership("m") + `)), false)
+		FROM (
 			SELECT site_id FROM panel_site_members
 			UNION
 			SELECT jsonb_array_elements_text(value) FROM panel_settings
-			 WHERE scope = 'global' AND site_id = '' AND key = $2
+			 WHERE scope = 'global' AND site_id = '' AND key = '` + string(KeyBeaconSites) + `'
 			   AND jsonb_typeof(value) = 'array'
-		)
-		SELECT coalesce(bool_and(EXISTS (
-			SELECT 1 FROM panel_site_members m
-			 WHERE m.site_id = sites.site_id AND m.user_id = $1
-			   AND m.role = 'owner' AND `+liveMembership("m")+`)), false)
-		FROM sites`, userID, string(KeyBeaconSites)).Scan(&every)
+		) AS sites)`
+}
+
+// deploymentHasOwner is the SQL condition for "some account can answer for
+// the whole deployment" (Access.SpeaksForDeployment), counting only
+// accounts that can sign in.
+func deploymentHasOwner() string {
+	return `EXISTS (SELECT 1 FROM panel_users u
+	                 WHERE NOT u.disabled AND (u.is_superadmin OR ` + everySiteOwnedBy("u.id") + `))`
+}
+
+func ownsEverySite(ctx context.Context, q rowQuerier, userID int64) (bool, error) {
+	var every bool
+	err := q.QueryRow(ctx, `SELECT `+everySiteOwnedBy("$1"), userID).Scan(&every)
 	if err != nil {
 		return false, fmt.Errorf("panel: does this account own every site: %w", err)
 	}

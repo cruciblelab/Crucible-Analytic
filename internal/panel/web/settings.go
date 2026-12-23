@@ -1,7 +1,6 @@
 package web
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -274,10 +273,14 @@ func (s *Server) saveSetting(w http.ResponseWriter, r *http.Request, lang *ui.La
 	// An earlier version of this comment claimed the derivation here was
 	// what prevented it. A test written against that claim failed on
 	// correct code, which is how the overstatement was found.
+	//
+	// Only for somebody the password would open it for. Anybody else goes
+	// on to ApplySetting's refusal, which is about who they are; asking
+	// them for a password here spent the operator's guesses (PLAN §X3).
 	var auth devgate.Authorization
-	if def.RequiresDeveloperPassword {
+	if access.AccessTo(def) == panel.SettingGated {
 		var page settingsPage
-		auth, page, ok = s.authorizeSetting(ctx, r, lang, access, key)
+		auth, page, ok = s.authorizeSetting(r, lang, access, key)
 		if !ok {
 			s.renderSettings(w, r, lang, access, page)
 			return
@@ -435,7 +438,7 @@ var operationRefusals = []error{
 //
 // Returns a page rather than writing a response, so the caller renders
 // once on every path - a handler with two render sites grows a third.
-func (s *Server) authorizeSetting(ctx context.Context, r *http.Request, lang *ui.Language,
+func (s *Server) authorizeSetting(r *http.Request, lang *ui.Language,
 	access panel.Access, key panel.Key) (devgate.Authorization, settingsPage, bool) {
 
 	if s.Gate == nil || !s.Gate.Configured() {
@@ -457,8 +460,7 @@ func (s *Server) authorizeSetting(ctx context.Context, r *http.Request, lang *ui
 	// tells the person to do the thing they just did.
 	//
 	// One name now, defined where it is consumed.
-	password := devgate.FromRequest(r)
-	if password == "" {
+	if devgate.FromRequest(r) == "" {
 		// Failed, not just a prompt. The first version of this left it
 		// unset, so a request to change a guarded setting with no
 		// password rendered the "this needs a password" sentence with a
@@ -476,19 +478,9 @@ func (s *Server) authorizeSetting(ctx context.Context, r *http.Request, lang *ui
 	}
 
 	action := panel.GateAction(key)
-	result := s.Gate.Verify(ctx, devgate.Request{
-		// One action, named from the definition. A list built from the
-		// request would be a request that authorizes itself.
-		Actions:   []string{action},
-		Password:  password,
-		Actor:     access.Principal.Label,
-		ActorKind: string(access.Principal.Kind),
-		ActorID:   access.Principal.UserID,
-		// The record answers "where was this password typed from", so
-		// it is the server's conclusion (clientAddr), never a header
-		// the person typing it could set.
-		Peer: s.clientAddr(r).String(),
-	})
+	// One action, named from the definition. A list built from the
+	// request would be a request that authorizes itself.
+	result := s.askGate(r, access, action)
 	if !result.OK() {
 		return devgate.Authorization{}, settingsPage{
 			Message: gateRefusalText(lang, result),

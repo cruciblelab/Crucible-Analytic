@@ -1374,7 +1374,9 @@ type Setting struct {
 // apart: the handler that asks for authorization and the store that
 // checks it both call this, and a change to the naming is one edit. The
 // prefix leaves room for guarded operations that are not settings.
-func GateAction(key Key) string { return "setting:" + string(key) }
+func GateAction(key Key) string { return settingActionPrefix + string(key) }
+
+const settingActionPrefix = "setting:"
 
 // ErrDeveloperPasswordRequired is returned when a guarded setting is
 // written without a valid, current authorization.
@@ -1459,16 +1461,63 @@ func (s *Store) setSetting(ctx context.Context, key Key, site string, value any,
 		return fmt.Errorf("panel: encode %s: %w", key, err)
 	}
 
-	_, err = s.pool.Exec(ctx, `
+	const write = `
 		INSERT INTO panel_settings (scope, site_id, key, value, updated_by)
 		VALUES ($1, $2, $3, $4, $5)
 		ON CONFLICT (scope, site_id, key)
 		DO UPDATE SET value = EXCLUDED.value,
 		              updated_at = now(),
-		              updated_by = EXCLUDED.updated_by`,
-		string(def.Scope), site, string(key), encoded, actorID)
-	if err != nil {
+		              updated_by = EXCLUDED.updated_by`
+	args := []any{string(def.Scope), site, string(key), encoded, actorID}
+
+	if sites, ok := canonical.([]string); ok && key == KeyBeaconSites && actorID != nil {
+		if err := s.inTx(ctx, func(tx pgx.Tx) error {
+			every, err := ownsEverySite(ctx, tx, *actorID)
+			if err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, write, args...); err != nil {
+				return err
+			}
+			if !every {
+				return nil
+			}
+			return ownNewSites(ctx, tx, *actorID, sites)
+		}); err != nil {
+			return wrapStoreError(key, err)
+		}
+		return nil
+	}
+	if _, err := s.pool.Exec(ctx, write, args...); err != nil {
 		return wrapStoreError(key, err)
+	}
+	return nil
+}
+
+// ownNewSites makes the account that owned every site until this write
+// the owner of the sites the write adds.
+//
+// "Every site" includes the beacon's allowlist (OwnsEverySite), so the
+// owner of the only site on a deployment who added a second one stopped
+// owning every site by adding it: the wizard, the mail page, the backup
+// buttons and the approval of developer access all closed on the save,
+// and with nobody left to approve the developer nobody could open them
+// again (PLAN §X3).
+//
+// It hands over nothing they could not already take: until this write
+// they spoke for the deployment, and could mint an owner's link for any
+// configured site. A site somebody else is already on, or has been
+// invited to, is left alone - that one has an owner coming.
+func ownNewSites(ctx context.Context, tx pgx.Tx, userID int64, sites []string) error {
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO panel_site_members (site_id, user_id, role, created_by)
+		SELECT s, $1, 'owner', $1 FROM unnest($2::text[]) AS s
+		WHERE NOT EXISTS (SELECT 1 FROM panel_site_members m WHERE m.site_id = s)
+		  AND NOT EXISTS (SELECT 1 FROM panel_member_invites i
+		                   WHERE i.site_id = s AND i.used_at IS NULL
+		                     AND i.revoked_at IS NULL AND i.expires_at > now())
+		ON CONFLICT DO NOTHING`, userID, sites); err != nil {
+		return fmt.Errorf("panel: own the sites just added: %w", err)
 	}
 	return nil
 }

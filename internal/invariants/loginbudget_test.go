@@ -219,3 +219,37 @@ func TestNoPageGrantsAMembershipNobodyAccepted(t *testing.T) {
 		t.Error("nothing calls Store.RegrantMember: this check is not reading the members page")
 	}
 }
+
+// The developer password is asked in one place in the panel's web layer
+// (Server.askGate), so who may spend a guess and which address is
+// recorded cannot be decided form by form. Five forms built their own
+// request, and each of them left both out (PLAN §X3).
+func TestTheDeveloperPasswordIsAskedInOnePlace(t *testing.T) {
+	files, err := filepath.Glob(filepath.Join(repoRoot(t), "internal", "panel", "web", "*.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	asked := false
+	for _, path := range files {
+		if strings.HasSuffix(path, "_test.go") {
+			continue
+		}
+		src, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := string(src)
+		if filepath.Base(path) == "gate.go" {
+			asked = strings.Contains(text, "Gate.Verify(") && strings.Contains(text, "panel.GateRequest(")
+			continue
+		}
+		for _, call := range []string{"Gate.Verify(", "devgate.Request{", "GateRequest("} {
+			if strings.Contains(text, call) {
+				t.Errorf("%s has %s; ask through Server.askGate", filepath.Base(path), call)
+			}
+		}
+	}
+	if !asked {
+		t.Error("gate.go does not ask the gate through panel.GateRequest")
+	}
+}

@@ -170,6 +170,16 @@ panel = "panel_user"
 [developer_gate]
 password_hash = ""
 
+# Birden çok müşterili kurulum için. Geliştirici bağlantısını kurulumun
+# tamamının sahibi olan hesap onaylar. Her müşteri yalnız kendi sitesinin
+# sahibiyse böyle bir hesap yoktur ve bağlantıyı kimse onaylayamaz.
+# true yaparsanız `panel -dev-link` bağlantıyı bu durumda kendisi onaylar.
+# Her sitenin sahibi olan bir hesap varsa bu ayarın etkisi yoktur: onay
+# yine ondan gelir. Böyle onaylanan her bağlantı denetim kaydına yazılır.
+
+[dev_access]
+approve_from_shell = false
+
 
 
 [logging]

@@ -13,7 +13,7 @@ import (
 // This file is the whole of what a call site has to know about the
 // developer password. Three functions:
 //
-//	req    := store.GateRequest(principal, r, panel.KeyPrivacyIPStorage)
+//	req    := panel.GateRequest(access, r, from, panel.GateAction(key))
 //	result := gate.Verify(ctx, req)
 //	err    := store.ApplySetting(ctx, principal, key, site, value, result.For(...))
 //
@@ -23,49 +23,66 @@ import (
 // correctly is a guard that will eventually be assembled incorrectly,
 // and the failure will be silent.
 
-// GateRequest builds the verification request for a set of guarded
-// settings.
+// GateRequest builds the verification request for one form that asks for
+// the developer password. Every form goes through it (Server.askGate).
 //
-// The keys are the caller's own conclusion about what it is about to
-// change - worked out from the form it just validated, never read from
-// the request. A request that could name the settings it wanted
-// authorized would be a request that authorizes itself.
+// The actions are the caller's own conclusion about what it is about to
+// do - worked out from the form it just validated, never read from the
+// request. A request that could name the actions it wanted authorized
+// would be a request that authorizes itself.
 //
-// A principal who may not attempt the password at all produces a request
-// with no actions, which the gate refuses without hashing anything. That
-// matters more than it looks: the failure counter is shared, so a
-// customer typing guesses into a form they should never have seen would
-// otherwise lock the operator out of their own deployment. Refusing on
-// identity, before the work, is what stops a security control from
-// becoming a denial of service.
-func (s *Store) GateRequest(a Access, r *http.Request, keys ...Key) devgate.Request {
-	actions := make([]string, 0, len(keys))
-	if a.MayAttemptDeveloperPassword() {
-		for _, key := range keys {
-			if def, ok := registry[key]; ok && def.RequiresDeveloperPassword {
-				actions = append(actions, GateAction(key))
-			}
+// An action this principal could not carry out with the right password is
+// dropped, and a request left with none is refused by the gate without
+// hashing anything. That matters more than it looks: the failure counter
+// is shared, so somebody typing guesses into a form they should never
+// have seen would otherwise lock the operator out of their own
+// deployment. Refusing on identity, before the work, is what stops a
+// security control from becoming a denial of service.
+//
+// It was the wizard's alone. The settings page and the four buttons on
+// Health built their own requests and skipped the question, so a viewer
+// of one site could keep the developer password shut on every page, for
+// everybody, with five posts per quarter of an hour (PLAN §X3).
+//
+// from is the server's conclusion about where the request came from
+// (Server.clientAddr). The forms that built their own recorded the
+// connection's peer, which behind the proxy KURULUM recommends is the
+// proxy's address on every row.
+func GateRequest(a Access, r *http.Request, from netip.Addr, actions ...string) devgate.Request {
+	allowed := make([]string, 0, len(actions))
+	for _, action := range actions {
+		if a.mayAttempt(action) {
+			allowed = append(allowed, action)
 		}
 	}
-	return devgate.Request{
-		Actions:   actions,
+	req := devgate.Request{
+		Actions:   allowed,
 		Password:  devgate.FromRequest(r),
 		Actor:     a.Principal.Label,
 		ActorKind: string(a.Principal.Kind),
 		ActorID:   a.Principal.UserID,
-		Peer:      devgate.PeerOf(r),
 	}
+	if from.IsValid() {
+		req.Peer = from.String()
+	}
+	return req
 }
 
-// NeedsDeveloperPassword reports whether any of these settings is
-// guarded, so a handler can decide whether to put the prompt up at all.
-func NeedsDeveloperPassword(keys ...Key) bool {
-	for _, key := range keys {
-		if def, ok := registry[key]; ok && def.RequiresDeveloperPassword {
-			return true
-		}
+// mayAttempt reports whether the developer password could open this
+// action for this principal. An action not listed here is nobody's.
+func (a Access) mayAttempt(action string) bool {
+	switch action {
+	case SecretsGateAction, ReleaseGateAction, RestartGateAction, UpgradeGateAction:
+		return mayOperateDeployment(a, action) == nil
+	case RecoveryIssueGateAction:
+		return a.MayAttemptDeveloperPassword()
 	}
-	return false
+	key, ok := strings.CutPrefix(action, settingActionPrefix)
+	if !ok {
+		return false
+	}
+	def, known := registry[Key(key)]
+	return known && a.AccessTo(def) == SettingGated
 }
 
 // GateAudit returns the hook to hand devgate.Options.Audit, so every

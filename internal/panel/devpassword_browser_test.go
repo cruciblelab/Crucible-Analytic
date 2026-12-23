@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -270,7 +271,7 @@ func settingsFormHandler(t *testing.T, store *Store, gate *devgate.Gate, access 
 
 		// The action list is the server's own conclusion about what it is
 		// about to change, never anything the form sent.
-		result := gate.Verify(r.Context(), store.GateRequest(access, r, KeyPrivacyIPStorage))
+		result := gate.Verify(r.Context(), GateRequest(access, r, netip.Addr{}, GateAction(KeyPrivacyIPStorage)))
 		if !result.OK() {
 			render(w, r, devgate.Explain(result))
 			return

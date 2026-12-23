@@ -123,6 +123,7 @@ var Entries = []Entry{
 	{Program: Panel, Key: "trusted_proxies"},
 	{Program: Panel, Key: "panel_dsn", Secret: true},
 	{Program: Panel, Key: "developer_gate.password_hash", Secret: true},
+	{Program: Panel, Key: "dev_access.approve_from_shell"},
 	{Program: Panel, Key: "logging.dir"},
 }
 

@@ -145,12 +145,8 @@ func (s *Server) restartPost(r *http.Request, db restartStore, lang *ui.Language
 	log := s.logger().With(logsink.OperationKey, op.ID())
 
 	var auth devgate.Authorization
-	if s.Gate != nil {
-		result := s.Gate.Verify(r.Context(), devgate.RequestFrom(r,
-			access.Principal.Label, panel.RestartGateAction))
-		if result.OK() {
-			auth = result.For(panel.RestartGateAction)
-		}
+	if result := s.askGate(r, access, panel.RestartGateAction); result.OK() {
+		auth = result.For(panel.RestartGateAction)
 	}
 
 	req, err := db.RequestRestart(r.Context(), access, auth, service)

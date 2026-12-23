@@ -129,7 +129,9 @@ func TestRetentionKeysAreAllGuarded(t *testing.T) {
 	// If one of these ever stops needing the developer password, the
 	// wizard step's whole shape - a password field and a per-key
 	// authorization - becomes wrong. Better to find out here.
-	if !panel.NeedsDeveloperPassword(retentionKeys...) {
-		t.Fatal("the retention keys are no longer guarded; the wizard step assumes they are")
+	for _, key := range retentionKeys {
+		if def, ok := panel.DefinitionFor(key); !ok || !def.RequiresDeveloperPassword {
+			t.Errorf("%s is no longer guarded; the wizard step assumes it is", key)
+		}
 	}
 }

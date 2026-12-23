@@ -89,7 +89,7 @@ type DevAccessGrant struct {
 	Bootstrap bool
 }
 
-// bootstrapGrantAlive is the one condition a grant approved during
+// unaskedGrantAlive is the one condition a grant approved during
 // installation lives on: no account exists yet.
 //
 // One fragment, read in two places, because the rule has two moments. A
@@ -101,7 +101,18 @@ type DevAccessGrant struct {
 // the rest of its two hours while the owner's page called that access
 // "no longer valid". Two copies of the clause would be two rules that
 // agree today.
-const bootstrapGrantAlive = `(NOT auto_approved OR NOT EXISTS (SELECT 1 FROM panel_users))`
+//
+// The second half is the same rule for a link approved at the server
+// because nobody could be asked (ApproveDevAccessFromShell): it lives
+// only while there is still nobody to ask.
+func unaskedGrantAlive() string {
+	return `((NOT auto_approved OR NOT EXISTS (SELECT 1 FROM panel_users))
+	     AND (approved_label <> '` + devAccessShellLabel + `' OR NOT ` + deploymentHasOwner() + `))`
+}
+
+// devAccessShellLabel is approved_label for a link approved at the server.
+// No account can be mistaken for it: an account's label is its address.
+const devAccessShellLabel = "sunucu kabuğu"
 
 // DevSessionLive reports whether the developer session opened by grant
 // id may still act, read from the grant's row on every request.
@@ -122,7 +133,7 @@ func (s *Store) DevSessionLive(ctx context.Context, grantID int64) (bool, error)
 	err := s.pool.QueryRow(ctx, `
 		SELECT EXISTS (
 			SELECT 1 FROM panel_dev_access
-			WHERE id = $1 AND `+bootstrapGrantAlive+`)`, grantID).Scan(&live)
+			WHERE id = $1 AND `+unaskedGrantAlive()+`)`, grantID).Scan(&live)
 	if err != nil {
 		return false, fmt.Errorf("panel: reading developer grant %d: %w", grantID, err)
 	}
@@ -334,6 +345,49 @@ func (s *Store) ApproveDevAccess(ctx context.Context, id int64, by User) error {
 		id, by.ID, by.Email)
 }
 
+// DeploymentHasOwner reports whether some account can decide for the whole
+// deployment - and so whether a request for developer access has anybody
+// to go to. On a deployment shared by several customers, each owning
+// their own site, it has nobody.
+func (s *Store) DeploymentHasOwner(ctx context.Context) (bool, error) {
+	var has bool
+	if err := s.pool.QueryRow(ctx, `SELECT `+deploymentHasOwner()).Scan(&has); err != nil {
+		return false, fmt.Errorf("panel: is there an account for the whole deployment: %w", err)
+	}
+	return has, nil
+}
+
+// ApproveDevAccessFromShell approves a request where it was made, at the
+// server, when no account could.
+//
+// Off unless panel.toml says [dev_access] approve_from_shell (cmd/panel
+// asks), and refused here the moment an account can answer for the whole
+// deployment: the owner's word is not something a shell may stand in for.
+// It gives a shell nothing new - whoever holds one can write this row -
+// but it leaves a record, under a label that says no person was asked.
+func (s *Store) ApproveDevAccessFromShell(ctx context.Context, id int64) error {
+	tag, err := s.pool.Exec(ctx, `
+		UPDATE panel_dev_access SET approved_at = now(), approved_label = $2
+		WHERE id = $1 AND approved_at IS NULL AND denied_at IS NULL AND used_at IS NULL
+		  AND request_expires_at > now() AND NOT `+deploymentHasOwner(), id, devAccessShellLabel)
+	if err != nil {
+		return fmt.Errorf("panel: approve developer access from the shell: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrDevAccessDecided
+	}
+	if err := s.Record(ctx, AuditEntry{
+		ActorKind:  PrincipalDeveloper,
+		ActorLabel: devAccessShellLabel,
+		Action:     ActionDevAccessApproved,
+		Target:     fmt.Sprintf("dev_access:%d", id),
+		Detail:     map[string]any{"why": "no account owns every site"},
+	}); err != nil {
+		s.logAuditFailure("dev access approval from the shell", err)
+	}
+	return nil
+}
+
 // DenyDevAccess records a refusal. A denied request can never be
 // approved afterwards - the developer has to ask again, which means the
 // owner sees a fresh request rather than a decision they already made
@@ -416,7 +470,7 @@ func (s *Store) RedeemDevAccess(ctx context.Context, token string, from netip.Ad
 		  AND denied_at IS NULL
 		  AND approved_at IS NOT NULL
 		  AND request_expires_at > now()
-		  AND `+bootstrapGrantAlive+`
+		  AND `+unaskedGrantAlive()+`
 		RETURNING id, reason, session_expires_at, auto_approved`,
 		hashToken(token), fromA).Scan(&grant.ID, &grant.Reason, &grant.ExpiresAt, &grant.Bootstrap)
 	if errors.Is(err, pgx.ErrNoRows) {

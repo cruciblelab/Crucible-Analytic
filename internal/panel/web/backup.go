@@ -240,12 +240,8 @@ func (s *Server) backupPost(r *http.Request, db backupStore, lang *ui.Language,
 	// field costs no argon2 work and is not counted as a failure, so
 	// the ordinary data backup pays nothing for this.
 	var auth devgate.Authorization
-	if s.Gate != nil {
-		result := s.Gate.Verify(r.Context(), devgate.RequestFrom(r,
-			access.Principal.Label, panel.SecretsGateAction))
-		if result.OK() {
-			auth = result.For(panel.SecretsGateAction)
-		}
+	if result := s.askGate(r, access, panel.SecretsGateAction); result.OK() {
+		auth = result.For(panel.SecretsGateAction)
 	}
 
 	req, err := db.RequestBackup(r.Context(), access, auth, op.ID(), chosen)

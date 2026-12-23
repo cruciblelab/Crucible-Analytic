@@ -664,11 +664,11 @@ func (s *Server) saveRetention(r *http.Request, lang *ui.Language, access panel.
 	// password answers for one key across every site the form named,
 	// which is right: the person filled in one form and pressed save
 	// once. Each write is still audited separately.
-	wanted := make([]panel.Key, 0, len(keys))
+	wanted := make([]string, 0, len(keys))
 	for key := range keys {
-		wanted = append(wanted, key)
+		wanted = append(wanted, panel.GateAction(key))
 	}
-	result := s.Gate.Verify(r.Context(), s.Store.GateRequest(access, r, wanted...))
+	result := s.askGate(r, access, wanted...)
 	if !result.OK() {
 		data.Message, data.Failed = devgate.Explain(result), true
 		return

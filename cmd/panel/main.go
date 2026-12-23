@@ -439,6 +439,17 @@ func printDevLink(ctx context.Context, store *panel.Store, cfg web.Config, baseU
 	if err != nil {
 		return err
 	}
+	hasOwner, err := store.DeploymentHasOwner(ctx)
+	if err != nil {
+		return err
+	}
+	fromShell := false
+	if cfg.DevAccess.ApproveFromShell && !hasOwner && req.Pending() {
+		if err := store.ApproveDevAccessFromShell(ctx, req.ID); err != nil {
+			return err
+		}
+		fromShell = true
+	}
 	if baseURL == "" {
 		baseURL = "http://" + cfg.ListenAddr
 	}
@@ -447,12 +458,24 @@ func printDevLink(ctx context.Context, store *panel.Store, cfg web.Config, baseU
 	fmt.Println(baseURL + web.DevAccessPathPrefix + token)
 	fmt.Println()
 	fmt.Printf("Tek kullanımlık. %s tarihine kadar geçerli.\n", req.RequestExpiresAt.Format("2006-01-02 15:04:05 MST"))
-	if req.AutoApproved {
+	switch {
+	case fromShell:
+		fmt.Println("Hiçbir hesap bütün sitelerin sahibi değil; panel.toml'daki [dev_access]")
+		fmt.Println("approve_from_shell = true olduğu için bağlantı buradan onaylandı ve kaydedildi.")
+	case req.AutoApproved:
 		// Said out loud because it is the security property that
 		// matters most here, and because it stops being true silently.
 		fmt.Println("Bu kurulumda henüz hesap yok, bu yüzden bağlantı kendiliğinden onaylandı.")
 		fmt.Println("İlk hesap oluşturulduğu anda bu otomatik onay biter; sonrasında sahibin onayı gerekir.")
-	} else {
+	case req.DeniedAt != nil:
+		fmt.Println("Kurulumun erişim politikası istekleri reddediyor: bu bağlantı çalışmayacak.")
+	case req.ApprovedAt != nil:
+		fmt.Println("Kurulumun erişim politikası şu an açık: bağlantı onaylı.")
+	case !hasOwner:
+		fmt.Println("Bu bağlantıyı onaylayabilecek kimse yok: hiçbir hesap bütün sitelerin sahibi")
+		fmt.Println("değil. Ya bir hesabı her sitenin sahibi yapın ya da panel.toml'da [dev_access]")
+		fmt.Println("approve_from_shell = true yazıp komutu yeniden çalıştırın (KURULUM §4.5).")
+	default:
 		fmt.Println("Bu kurulumun bir sahibi var, bu yüzden bağlantı onaylanana kadar çalışmaz.")
 	}
 	return nil

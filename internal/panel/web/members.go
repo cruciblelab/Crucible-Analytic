@@ -566,8 +566,7 @@ func (s *Server) issueMemberRecovery(w http.ResponseWriter, r *http.Request, lan
 		refuse("uyeler.kurtarma.kapi_yok")
 		return
 	}
-	result := s.Gate.Verify(ctx, devgate.RequestFrom(r, access.Principal.Label,
-		panel.RecoveryIssueGateAction))
+	result := s.askGate(r, access, panel.RecoveryIssueGateAction)
 	switch {
 	case result.Decision == devgate.DecisionNoPassword:
 		refuse("uyeler.kurtarma.parola_gerekli")

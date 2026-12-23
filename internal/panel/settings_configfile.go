@@ -121,6 +121,8 @@ var configFileLabels = map[string]configFileLabel{
 		"Parola taşır; değeri gösterilmez."},
 	"panel.developer_gate.password_hash": {"Geliştirici şifresi (hash)",
 		"Hukuki ağırlıklı ayarları koruyan şifrenin hash'i. Değeri gösterilmez; varlığı kurulum kontrolünde raporlanır."},
+	"panel.dev_access.approve_from_shell": {"Kabuktan geliştirici onayı",
+		"Hiçbir hesap bütün sitelerin sahibi değilken -dev-link kendi bağlantısını onaylayabilir. Varsayılan kapalı."},
 	"panel.logging.dir": {"Günlük dizini",
 		"Panelin kayıt ağacının kökü. Panel kendi yazacağı dizini yaratamaz."},
 }

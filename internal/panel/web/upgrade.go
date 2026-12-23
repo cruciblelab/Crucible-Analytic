@@ -109,16 +109,12 @@ func (s *Server) upgradePost(r *http.Request, db upgradeStore, lang *ui.Language
 	log := s.logger().With(logsink.OperationKey, op.ID())
 
 	var auth devgate.Authorization
-	if s.Gate != nil {
-		// Verified whatever the lock says. Checking the lock first and
-		// only then reading the password would leak the lock's state to
-		// anybody who could watch the timing, and it is one hash either
-		// way.
-		result := s.Gate.Verify(r.Context(), devgate.RequestFrom(r,
-			access.Principal.Label, panel.UpgradeGateAction))
-		if result.OK() {
-			auth = result.For(panel.UpgradeGateAction)
-		}
+	// Verified whatever the lock says. Checking the lock first and
+	// only then reading the password would leak the lock's state to
+	// anybody who could watch the timing, and it is one hash either
+	// way.
+	if result := s.askGate(r, access, panel.UpgradeGateAction); result.OK() {
+		auth = result.For(panel.UpgradeGateAction)
 	}
 
 	req, err := db.RequestUpgrade(r.Context(), access, auth, op.ID())

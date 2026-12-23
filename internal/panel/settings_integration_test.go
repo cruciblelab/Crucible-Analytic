@@ -14,6 +14,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -1144,7 +1145,7 @@ func TestGateRequest_ACustomersGuessCostsNothing(t *testing.T) {
 
 	// Far more than the lockout threshold.
 	for i := 0; i < 20; i++ {
-		result := gate.Verify(ctx, store.GateRequest(customerAccess(), post(), KeyPrivacyIPStorage))
+		result := gate.Verify(ctx, GateRequest(customerAccess(), post(), netip.Addr{}, GateAction(KeyPrivacyIPStorage)))
 		if result.OK() {
 			t.Fatal("a customer's guess was granted")
 		}
