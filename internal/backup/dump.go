@@ -272,7 +272,7 @@ func copyTable(ctx context.Context, tw *tar.Writer, conn *pgxpool.Conn,
 	// instant, which is the whole defect this function was changed to
 	// close.
 	sql := fmt.Sprintf("COPY (SELECT %s FROM %s) TO STDOUT",
-		quoteAll(cols), quoteIdent(table))
+		quoteAll(cols), pgx.Identifier{table}.Sanitize())
 	tag, err := conn.Conn().PgConn().CopyTo(ctx, &buf, sql)
 	if err != nil {
 		return Table{}, fmt.Errorf("backup: copying %s: %w", table, err)
@@ -381,20 +381,15 @@ func (s *sizedBuffer) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// quoteIdent quotes an identifier for use in SQL.
+// quoteAll is a column list for a COPY, every name quoted by the driver.
 //
-// Every name that reaches this comes from the constants in sets.go, so
-// there is nothing here for a caller to inject. Quoted anyway: the day
-// somebody adds a table list read from anywhere else, the quoting is
-// already where it needs to be rather than being remembered.
-func quoteIdent(name string) string {
-	return `"` + strings.ReplaceAll(name, `"`, `""`) + `"`
-}
-
+// When a backup is written the names come from the database's own catalogue.
+// When one is read they come out of the file, which is somebody else's word
+// for them - and the table name beside them too.
 func quoteAll(names []string) string {
 	out := make([]string, 0, len(names))
 	for _, n := range names {
-		out = append(out, quoteIdent(n))
+		out = append(out, pgx.Identifier{n}.Sanitize())
 	}
 	return strings.Join(out, ", ")
 }

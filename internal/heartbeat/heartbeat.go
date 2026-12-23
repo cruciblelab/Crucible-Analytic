@@ -978,6 +978,11 @@ func (r *Reporter) write(ctx context.Context, counters []byte, lastError string,
 	return nil
 }
 
+type optionalColumn struct {
+	column string
+	value  any
+}
+
 // reported pairs each optional column with the value this process would
 // write into it.
 //
@@ -985,14 +990,8 @@ func (r *Reporter) write(ctx context.Context, counters []byte, lastError string,
 // parallel slices are two things to keep in the same order, and getting
 // that wrong would write the profile into the token-key column with no
 // error anywhere - both are text.
-func (r *Reporter) reported() []struct {
-	column string
-	value  any
-} {
-	return []struct {
-		column string
-		value  any
-	}{
+func (r *Reporter) reported() []optionalColumn {
+	return []optionalColumn{
 		{"profile", r.profile},
 		{"ip_token_key_state", string(r.ipTokenKey)},
 		{"config", r.configJSON()},

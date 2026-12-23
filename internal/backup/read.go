@@ -10,6 +10,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -156,7 +157,7 @@ func Restore(ctx context.Context, pool *pgxpool.Pool, path string) ([]Restored, 
 		// machine restoring it is the one that just lost its data.
 		if err := pool.AcquireFunc(ctx, func(c *pgxpool.Conn) error {
 			sql := fmt.Sprintf("COPY %s (%s) FROM STDIN",
-				quoteIdent(name), quoteAll(t.Columns))
+				pgx.Identifier{name}.Sanitize(), quoteAll(t.Columns))
 			tag, err := c.Conn().PgConn().CopyFrom(ctx, tr, sql)
 			if err != nil {
 				return err
