@@ -20,10 +20,14 @@
 package release
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/cruciblelab/crucible-analytic/internal/dblock"
 )
 
 // schemaFiles finds every schema.sql under internal/.
@@ -159,4 +163,34 @@ func numberedName(build, schema string) string {
 		}
 	}
 	return ""
+}
+
+// TestTheInstallerGivesWayOnTheUpgradersTerms: install.sh cannot import a
+// Go constant, so it carries copies of two. A lock key that differed would
+// let the installer and an upgrader apply the schema at the same time, and
+// a longer wait would let one of them hold up the visitors.
+func TestTheInstallerGivesWayOnTheUpgradersTerms(t *testing.T) {
+	root := repoRootFromWD(t)
+	script := readFile(t, root, "release/install.sh")
+
+	timeout := regexp.MustCompile(`(?m)^const lockTimeout = "([^"]+)"$`).
+		FindStringSubmatch(readFile(t, root, "internal/applier/applier.go"))
+	if timeout == nil {
+		t.Fatal("internal/applier no longer declares lockTimeout the way this test reads it")
+	}
+	for _, want := range []string{
+		"SET lock_timeout = '" + timeout[1] + "'",
+		fmt.Sprintf("pg_advisory_xact_lock(%d)", int64(dblock.SchemaApply)),
+		// Giving way between DROP POLICY and CREATE POLICY would leave a
+		// table that answers nobody until the next attempt.
+		"--single-transaction",
+	} {
+		if !strings.Contains(script, want) {
+			t.Errorf("release/install.sh does not say %q", want)
+		}
+	}
+	// And every file it applies goes through that.
+	if at := regexp.MustCompile(`(?m)^.*psql_db [^\n]*-f .*(?:schema|\$f|\$\{f\}|grants).*$`).FindString(script); at != "" {
+		t.Errorf("a file that locks tables is applied without giving way:\n%s", at)
+	}
 }

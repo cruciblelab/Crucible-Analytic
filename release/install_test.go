@@ -22,6 +22,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -422,6 +423,97 @@ func TestInstallIsIdempotent(t *testing.T) {
 	}
 	if !strings.Contains(second, "every assertion holds") {
 		t.Errorf("the second run did not re-verify the privilege matrix:\n%s", second)
+	}
+}
+
+// TestInstallingAgainDoesNotHoldUpTheVisitors.
+//
+// Installing over a running deployment applies the schema again, and a
+// statement that waits for ACCESS EXCLUSIVE holds up everything that
+// arrives after it. With one long reader open - a backup, a report - every
+// insert the collector sent stood behind the installer until that reader
+// was done.
+func TestInstallingAgainDoesNotHoldUpTheVisitors(t *testing.T) {
+	const db = "ca_install_busy"
+	scratchDatabase(t, db)
+	demoteServiceSuperusers(t)
+	if out, ok := runInstall(t, db); !ok {
+		t.Fatalf("the first install failed:\n%s", out)
+	}
+	ctx := context.Background()
+	pool, err := pgxpool.New(ctx, dsnFor(superuserDSN(t), db))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+
+	reader, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Rollback(ctx)
+	if _, err := reader.Exec(ctx, `SELECT count(*) FROM traffic_snapshots`); err != nil {
+		t.Fatal(err)
+	}
+
+	type outcome struct {
+		out string
+		ok  bool
+	}
+	done := make(chan outcome, 1)
+	go func() {
+		out, ok := runInstall(t, db)
+		done <- outcome{out, ok}
+	}()
+
+	// The installer is met at the table: from the moment it first waits
+	// for the reader, and through several of its attempts.
+	// An insert that finishes while the reader is still there did not wait
+	// for it, however long it took; one that waits ends at the timeout.
+	insert := func() {
+		if _, err := pool.Exec(ctx, `SET statement_timeout = '15s';
+			INSERT INTO traffic_snapshots
+			  (time, ip, prev_window_count, curr_window_count, request_rate, bot_score)
+			VALUES (now(), '192.0.2.1', 0, 1, 0, 0)`); err != nil {
+			t.Fatalf("an insert waited behind the installer: %v", err)
+		}
+	}
+	waiting := func() bool {
+		var n int
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM pg_locks
+			WHERE NOT granted AND relation = 'traffic_snapshots'::regclass
+			  AND mode = 'AccessExclusiveLock'`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n > 0
+	}
+	met := 0
+	for deadline := time.Now().Add(60 * time.Second); met < 3 && time.Now().Before(deadline); {
+		select {
+		case r := <-done:
+			t.Fatalf("the install finished with the reader still open (%v):\n%s", r.ok, r.out)
+		default:
+		}
+		if !waiting() {
+			time.Sleep(5 * time.Millisecond)
+			continue
+		}
+		met++
+		insert()
+	}
+	if met == 0 {
+		t.Fatal("the install never waited for the reader; this test saw nothing")
+	}
+
+	if err := reader.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	r := <-done
+	if !r.ok {
+		t.Errorf("the install did not finish once the reader was gone:\n%s", r.out)
+	}
+	if !strings.Contains(r.out, "a table is busy") {
+		t.Errorf("the install waited and did not say so:\n%s", r.out)
 	}
 }
 

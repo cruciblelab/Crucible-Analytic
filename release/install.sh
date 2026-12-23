@@ -284,6 +284,46 @@ psql_db() {
   fi
 }
 
+# Run a schema or grants file on a database that may be serving visitors.
+#
+# These files lock tables, and a statement waiting for such a lock holds
+# up everything that arrives after it: with one long reader open - a
+# backup, a report - every insert the collector sends stood behind this
+# script until that reader was done. So it waits for any one lock for a
+# quarter of a second, gives way, and comes back. The upgrader does the
+# same, with the same two numbers (internal/applier, internal/dblock).
+#
+# The file is one transaction, so giving way leaves nothing half done: a
+# table whose policy was dropped and not created again answers nobody.
+apply_file() {
+  local file="$1" name="${1#"${ROOT}/"}" out status until=$((SECONDS + 600)) said=0
+  while :; do
+    status=0
+    # verbose, because the code is what tells a busy table from a broken
+    # file; the message itself is in the server's language.
+    out="$(psql_db --single-transaction -v VERBOSITY=verbose \
+             -c "SET lock_timeout = '250ms'" \
+             -c "DO \$\$ BEGIN PERFORM pg_advisory_xact_lock(126870790434145); END \$\$" \
+             -f "${file}" 2>&1)" || status=$?
+    if [ "${status}" -ne 0 ] && [[ "${out}" == *" 55P03: "* ]]; then
+      if [ "${SECONDS}" -ge "${until}" ]; then
+        die "${name}: a table stayed busy for ten minutes, so the schema is not complete. Nothing was replaced and the services keep running. SELECT pid, xact_start, query FROM pg_stat_activity ORDER BY xact_start names what holds it; run this again when it is gone"
+      fi
+      if [ "${said}" -eq 0 ]; then
+        say "   ${name}: a table is busy (a backup or a long query); giving way and trying again"
+        said=1
+      fi
+      sleep 2
+      continue
+    fi
+    if [ -n "${out}" ]; then
+      sed -E '/^LOCATION: /d; s/^(psql:.*:[0-9]+: [^:]+:  )[0-9A-Z]{5}: /\1/' <<<"${out}"
+    fi
+    [ "${status}" -eq 0 ] || die "${name} could not be applied; what PostgreSQL said is above"
+    return 0
+  done
+}
+
 # A password with no shell metacharacters, so it can be substituted into
 # SQL and written into a TOML file without quoting surprises.
 #
@@ -657,7 +697,7 @@ if [ "${DRY_RUN}" -eq 0 ]; then
   # From the package when there is one, from the source tree otherwise, so
   # this script works in both places without a second copy of the list.
   if [ -d "${HERE}/../schema" ]; then
-    for f in "${HERE}"/../schema/*.sql; do psql_db -f "$f"; done
+    for f in "${HERE}"/../schema/*.sql; do apply_file "$f"; done
   else
     for f in internal/panel/schema.sql internal/storage/schema.sql \
              internal/beacon/schema.sql internal/asnlookup/schema.sql \
@@ -666,7 +706,7 @@ if [ "${DRY_RUN}" -eq 0 ]; then
              internal/rangerefresh/schema.sql internal/relupdate/schema.sql \
              internal/backup/schema.sql \
              internal/schemaver/schema.sql; do
-      psql_db -f "${ROOT}/${f}"
+      apply_file "${ROOT}/${f}"
     done
   fi
 fi
@@ -720,7 +760,7 @@ fi
 
 say "privileges"
 if [ "${DRY_RUN}" -eq 0 ]; then
-  psql_db -f "${HERE}/sql/grants.sql"
+  apply_file "${HERE}/sql/grants.sql"
 fi
 
 # The privileges nobody granted.
