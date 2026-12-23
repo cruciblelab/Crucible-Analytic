@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // TestTheCollectorRefusesAProfileItsContainerCannotHold.
@@ -37,11 +38,13 @@ import (
 //
 // # No database anywhere in this test
 //
-// The check runs before storage.NewWriter, deliberately - it needs
-// nothing, so it answers first. That is what lets this test be a plain
-// `docker run` rather than a stack: the container that fits gets past
-// the check and then fails on the DSN, which is the expected outcome and
-// what the assertions read.
+// The check runs before anything is asked of the database, deliberately -
+// it needs nothing, so it answers first. That is what lets this test be a
+// plain `docker run` rather than a stack: the container that fits gets
+// past the check, finds no database, says so and goes on serving the site,
+// which is what the assertions read. It used to exit there, and this test
+// waited for that exit: the day the collector stopped exiting it waited
+// until the whole job was stopped.
 func TestTheCollectorRefusesAProfileItsContainerCannotHold(t *testing.T) {
 	dockerAvailable(t)
 	root := repoRootForBudget(t)
@@ -89,22 +92,12 @@ func TestTheCollectorRefusesAProfileItsContainerCannotHold(t *testing.T) {
 			dir := t.TempDir()
 			writeBudgetConfig(t, dir, tc.countryOnly)
 
-			cmd := exec.Command("docker", "run", "--rm",
-				fmt.Sprintf("--memory=%dm", tc.memoryMB),
-				"-v", dir+":/cfg:ro",
-				image, "collector", "-config", "/cfg/collector.toml")
-			out, err := cmd.CombinedOutput()
-			body := string(out)
+			body, running, code := runBudget(t, image, dir, tc.memoryMB)
 
-			// Both outcomes exit non-zero: the one that fits gets past
-			// this check and then cannot reach a database that does not
-			// exist. So the exit code is not the signal - the text is,
-			// and these two strings are the two different things that
-			// happened.
 			refused := strings.Contains(body, "refusing to start")
 			if refused != tc.wantRefusal {
-				t.Errorf("refused = %v, want %v (exit: %v)\n%s",
-					refused, tc.wantRefusal, err, lastLines(body, 20))
+				t.Errorf("refused = %v, want %v (running: %v, exit code %s)\n%s",
+					refused, tc.wantRefusal, running, code, lastLines(body, 20))
 			}
 			if !strings.Contains(body, tc.wantInOutput) {
 				t.Errorf("the output does not contain %q, so this run did not do what "+
@@ -112,16 +105,16 @@ func TestTheCollectorRefusesAProfileItsContainerCannotHold(t *testing.T) {
 			}
 
 			if tc.wantRefusal {
-				if err == nil {
-					t.Error("the collector refused and still exited zero; a supervisor " +
-						"would treat that as a clean shutdown and not restart or alert")
+				if running || code == "0" {
+					t.Errorf("the collector refused and did not exit with an error (running: %v, "+
+						"exit code %s); a supervisor would not restart or alert", running, code)
 				}
 				// It must not have got as far as anything that needs
 				// the world to be working. A refusal that happened
-				// after the database connection would be a refusal
+				// after the database was asked would be a refusal
 				// nobody ever sees on a machine whose database is down.
-				if strings.Contains(body, "failed to connect to TimescaleDB") {
-					t.Error("the memory check ran after the database connection; it " +
+				if strings.Contains(body, noDatabase) {
+					t.Error("the memory check ran after the database was asked; it " +
 						"needs nothing and must answer before anything that does")
 				}
 				return
@@ -129,12 +122,57 @@ func TestTheCollectorRefusesAProfileItsContainerCannotHold(t *testing.T) {
 
 			// The fitting cases must reach the database attempt, which
 			// is how this test knows they got past the check rather
-			// than dying earlier for some unrelated reason.
-			if !strings.Contains(body, "failed to connect to TimescaleDB") {
+			// than dying earlier for some unrelated reason - and must
+			// still be there afterwards, because the site is behind them.
+			if !strings.Contains(body, noDatabase) {
 				t.Errorf("this profile fits and the run never reached the database "+
 					"attempt, so something else stopped it\n%s", lastLines(body, 20))
 			}
+			if !running {
+				t.Errorf("the collector exited with code %s because its database is away, "+
+					"and took the site with it\n%s", code, lastLines(body, 20))
+			}
 		})
+	}
+}
+
+// noDatabase is what the collector says when it serves without recording.
+const noDatabase = "NOTHING IS BEING RECORDED"
+
+// runBudget starts the collector under a memory limit and returns what it
+// said, once it has either exited or found that it has no database.
+func runBudget(t *testing.T, image, dir string, memoryMB int) (body string, running bool, exitCode string) {
+	t.Helper()
+	id, err := exec.Command("docker", "run", "--detach",
+		fmt.Sprintf("--memory=%dm", memoryMB),
+		"-v", dir+":/cfg:ro",
+		image, "collector", "-config", "/cfg/collector.toml").Output()
+	if err != nil {
+		t.Fatalf("docker run: %v", err)
+	}
+	name := strings.TrimSpace(string(id))
+	t.Cleanup(func() { _ = exec.Command("docker", "rm", "--force", name).Run() })
+
+	for deadline := time.Now().Add(time.Minute); ; time.Sleep(200 * time.Millisecond) {
+		// The state first: what a container said before it exited is all
+		// there by the time it is seen to have exited.
+		state, err := exec.Command("docker", "inspect", "--format",
+			"{{.State.Running}} {{.State.ExitCode}}", name).Output()
+		if err != nil {
+			t.Fatalf("docker inspect: %v", err)
+		}
+		up, code, _ := strings.Cut(strings.TrimSpace(string(state)), " ")
+		said, err := exec.Command("docker", "logs", name).CombinedOutput()
+		if err != nil {
+			t.Fatalf("docker logs: %v\n%s", err, said)
+		}
+		if up != "true" || strings.Contains(string(said), noDatabase) {
+			return string(said), up == "true", code
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("after a minute the collector had neither exited nor said that it has "+
+				"no database\n%s", lastLines(string(said), 20))
+		}
 	}
 }
 
