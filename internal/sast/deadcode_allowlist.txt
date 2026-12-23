@@ -55,7 +55,7 @@
 # again the analysis has got its sight back, the gate goes red, and the
 # decision gets made afresh instead of inherited.
 
-internal/logging.Deadline                            # Duration attribute helper. Its comment used to claim callers it did not have; that is corrected. Available, not established.
+internal/sast/cmd/deadcodediff.unreachableOnPurpose  # The scanner's positive control: it must be in every report, so a scan that saw nothing cannot pass as a clean one. Do not wire it and do not delete it; see control.go.
 
 unseen: internal/devgate.Authorization.Action        # Getter for the action an authorization was minted for, meant for error text. The messages that would use it are written by the panel, which has the key it asked about already. Kept as part of the type's read surface; delete it if D-group settles without a caller. Unseen since MOD1.
 unseen: internal/panel.Store.RevokeOwnerClaim        # Withdraws an unaccepted owner invitation, by expiry rather than deletion so the audit trail keeps the fact. The page that offers it is not built; C-group. Unseen since MOD1.

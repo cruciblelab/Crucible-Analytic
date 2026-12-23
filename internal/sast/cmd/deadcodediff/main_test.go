@@ -93,6 +93,10 @@ func TestTheCommittedAllowlistParses(t *testing.T) {
 	if len(allowed) == 0 {
 		t.Error("no ordinary entries were read, which would make the gate pass on anything")
 	}
+	if allowed["internal/sast/cmd/deadcodediff.unreachableOnPurpose"] == "" {
+		t.Error("the positive control is not in the allowlist, so a scan that " +
+			"loaded nothing would read as a clean one; see control.go")
+	}
 	for name, reason := range unseen {
 		if !strings.Contains(reason, "MOD1") {
 			t.Errorf("the unseen entry %s does not say when it went unseen. "+
