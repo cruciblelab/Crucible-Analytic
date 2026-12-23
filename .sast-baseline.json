@@ -186,11 +186,11 @@
       "snippet": "binary.BigEndian.PutUint32(length[:], uint32(len(field)))"
     },
     {
-      "fingerprint": "0547dcb4fe36d64dc99e86eb",
+      "fingerprint": "ac435e1ed799d0237458f361",
       "rule": "G115",
       "file": "internal/beacon/writer.go",
       "severity": "HIGH",
-      "reason": "n is the row count pgx CopyFrom returns on success; the error path returns above this line, so it is never negative.",
+      "reason": "n is the row count rowcopy.Write reports on success; the error path returns above this line, so it is never negative.",
       "snippet": "w.written.Add(uint64(n))"
     },
     {
@@ -230,7 +230,7 @@
       "rule": "G115",
       "file": "internal/diskspace/diskspace.go",
       "severity": "HIGH",
-      "reason": "The conversion is guarded on the line above it. blocksToBytes refuses any block count that would overflow - `blocks > MaxInt64/unit` - and returns MaxInt64 instead, so int64(blocks) is reached only for values that fit. Saturating rather than wrapping is deliberate: the number is bytes free on a disk, it is read off a health page, and a negative figure there is worse than one stuck at the maximum. It needs a filesystem of nine exabytes to reach either. gosec sees the conversion and not the bound three lines up.",
+      "reason": "The conversion is guarded on the line above it. blocksToBytes refuses any block count that would overflow - `blocks \u003e MaxInt64/unit` - and returns MaxInt64 instead, so int64(blocks) is reached only for values that fit. Saturating rather than wrapping is deliberate: the number is bytes free on a disk, it is read off a health page, and a negative figure there is worse than one stuck at the maximum. It needs a filesystem of nine exabytes to reach either. gosec sees the conversion and not the bound three lines up.",
       "snippet": "return int64(blocks) * unit"
     },
     {
@@ -239,15 +239,7 @@
       "file": "internal/ja4/grease.go",
       "severity": "HIGH",
       "reason": "Truncation is the operation, not an accident: GREASE detection compares the high and low bytes of a uint16 (RFC 8701), so byte(v) is deliberate.",
-      "snippet": "return byte(v) == b && b&0x0f == 0x0a"
-    },
-    {
-      "fingerprint": "d020082a35a957f24d2196ed",
-      "rule": "G304",
-      "file": "internal/logging/lifecycle.go",
-      "severity": "MEDIUM",
-      "reason": "Same, the read side of compressing a rotated log.",
-      "snippet": "source, err := os.Open(path)"
+      "snippet": "return byte(v) == b \u0026\u0026 b\u00260x0f == 0x0a"
     },
     {
       "fingerprint": "4d6e90ec4cf4f41d2675eb26",
@@ -258,11 +250,19 @@
       "snippet": "target, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, filePerm)"
     },
     {
+      "fingerprint": "d020082a35a957f24d2196ed",
+      "rule": "G304",
+      "file": "internal/logging/lifecycle.go",
+      "severity": "MEDIUM",
+      "reason": "Same, the read side of compressing a rotated log.",
+      "snippet": "source, err := os.Open(path)"
+    },
+    {
       "fingerprint": "66f5946d5a67d042e4e0b6f7",
       "rule": "G304",
       "file": "internal/logging/tree.go",
       "severity": "MEDIUM",
-      "reason": "Same: <logs.dir>/<service>/<day>/<category>.log, every component either config or a closed set.",
+      "reason": "Same: \u003clogs.dir\u003e/\u003cservice\u003e/\u003cday\u003e/\u003ccategory\u003e.log, every component either config or a closed set.",
       "snippet": "opened, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, filePerm)"
     },
     {
@@ -306,20 +306,12 @@
       "snippet": "BackupBytes:   backups[int64(space.Device)],"
     },
     {
-      "fingerprint": "d0fe3f6802aa0c475118bd52",
+      "fingerprint": "7d412e1209504726ef4fa6f6",
       "rule": "G304",
       "file": "internal/relupdate/fetch.go",
       "severity": "MEDIUM",
-      "reason": "The signature beside the list, same fixed name, same root. The suffix is appended here rather than configured so the signer and the verifier cannot disagree about where a signature lives. This is an unpacker: reading a path it computed is what the function does, and gosec cannot see the check in front of it. What bounds the path is safeJoin, which refuses any \"..\" element outright rather than cleaning one away, refuses absolute paths and NUL bytes, and then checks the joined result is still under the root - two walls, because a single check in front of a path join is one too few when the consequence is a file where systemd looks. Measured rather than argued: TestEveryHostilePackageIsRefused covers climbing paths, absolute paths, symlinks, hard links and device nodes, TestNothingIsWrittenOutsideTheDirectoryEvenOnRefusal checks the disk rather than the return value (refusing after writing is not refusing), and FuzzUnpackNeverEscapesItsDirectory ran 644,598 archives without one entry appearing beside the unpack directory.",
-      "snippet": "sig, err := os.ReadFile(filepath.Join(root, \"SHA256SUMS.sig\"))"
-    },
-    {
-      "fingerprint": "96ee1d329a83e2153705936b",
-      "rule": "G304",
-      "file": "internal/relupdate/fetch.go",
-      "severity": "MEDIUM",
-      "reason": "The package's own checksum list, at a fixed name under a root this code unpacked itself. Nothing from the request row reaches this path: root comes from the archive's single top-level directory inside a temporary directory the caller created. This is an unpacker: reading a path it computed is what the function does, and gosec cannot see the check in front of it. What bounds the path is safeJoin, which refuses any \"..\" element outright rather than cleaning one away, refuses absolute paths and NUL bytes, and then checks the joined result is still under the root - two walls, because a single check in front of a path join is one too few when the consequence is a file where systemd looks. Measured rather than argued: TestEveryHostilePackageIsRefused covers climbing paths, absolute paths, symlinks, hard links and device nodes, TestNothingIsWrittenOutsideTheDirectoryEvenOnRefusal checks the disk rather than the return value (refusing after writing is not refusing), and FuzzUnpackNeverEscapesItsDirectory ran 644,598 archives without one entry appearing beside the unpack directory.",
-      "snippet": "sums, err := os.ReadFile(filepath.Join(root, \"SHA256SUMS\"))"
+      "reason": "The version the signed package says it is, at the constant name VersionFile under the root this code unpacked. Read only once that name is known to be on the checksum list our signature covers and the file has matched its checksum; a package without it is refused above this line.",
+      "snippet": "body, err := os.ReadFile(filepath.Join(root, VersionFile))"
     },
     {
       "fingerprint": "c3964ee668f7f434e28e167a",
@@ -338,6 +330,22 @@
       "snippet": "f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, mode)"
     },
     {
+      "fingerprint": "67da0d2828ff8d38b12ebaad",
+      "rule": "G304",
+      "file": "internal/relupdate/fetch.go",
+      "severity": "MEDIUM",
+      "reason": "The package's own checksum list, at a fixed name under a root this code unpacked itself. Nothing from the request row reaches this path: root comes from the archive's single top-level directory, which unpack requires and validates, and the name is the constant sumsName. This read happens before anything in the package is trusted - it is what makes trusting it possible.",
+      "snippet": "sums, err := os.ReadFile(filepath.Join(root, sumsName))"
+    },
+    {
+      "fingerprint": "872495cfbb3c3a1a50d589a0",
+      "rule": "G304",
+      "file": "internal/relupdate/fetch.go",
+      "severity": "MEDIUM",
+      "reason": "The signature beside the list, same root, and the constant sigName. Not configured, so the signer and the verifier cannot disagree about where a signature lives. This read happens before anything in the package is trusted - it is what makes trusting it possible.",
+      "snippet": "sig, err := os.ReadFile(filepath.Join(root, sigName))"
+    },
+    {
       "fingerprint": "835905907ad6233c49bbc30d",
       "rule": "G301",
       "file": "internal/relupdate/install.go",
@@ -346,36 +354,44 @@
       "snippet": "if err := os.MkdirAll(binDir, 0o755); err != nil {"
     },
     {
-      "fingerprint": "79a41af519ee378fbe964f2b",
+      "fingerprint": "abb6e2955e98856a50ef314c",
       "rule": "G302",
       "file": "internal/relupdate/install.go",
       "severity": "MEDIUM",
       "reason": "0755 is required here and 0600 would be the bug. These are the service binaries: systemd runs them as the `crucible` account, and this code runs as `crucible-upgrader`. A binary installed 0600 is a binary its own service cannot execute, and the symptom is status=203/EXEC on every unit - the exact failure U1 was written to close. install.sh installs the same files with the same mode for the same reason, and TestAGoodPackageReplacesTheBinaries asserts the executable bit survives.",
-      "snippet": "out, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o755)"
+      "snippet": "out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o755)"
     },
     {
-      "fingerprint": "64cb764dfb4f6cdeda21b7c7",
+      "fingerprint": "a99c0c2840c576984f8f6c7b",
       "rule": "G302",
       "file": "internal/relupdate/install.go",
       "severity": "MEDIUM",
-      "reason": "0755 is required here and 0600 would be the bug. These are the service binaries: systemd runs them as the `crucible` account, and this code runs as `crucible-upgrader`. A binary installed 0600 is a binary its own service cannot execute, and the symptom is status=203/EXEC on every unit - the exact failure U1 was written to close. install.sh installs the same files with the same mode for the same reason, and TestAGoodPackageReplacesTheBinaries asserts the executable bit survives. The Chmod repeats the mode after the write because OpenFile's permission argument is masked by umask, and an upgrader running under umask 077 would otherwise install binaries nothing can run.",
-      "snippet": "if err := os.Chmod(tmp, 0o755); err != nil {"
+      "reason": "The same 0755 as the open above it, for the same reason: a service binary its own account cannot execute does not start. Repeated on the open file because OpenFile's permission argument is masked by umask, and an upgrader running under umask 077 would otherwise install binaries nothing can run.",
+      "snippet": "err = errors.Join(err, out.Chmod(0o755))"
     },
     {
-      "fingerprint": "28fecf0323c3567659f60b68",
+      "fingerprint": "4fb33f82964aef1d9217ef25",
       "rule": "G304",
       "file": "internal/relupdate/install.go",
       "severity": "MEDIUM",
-      "reason": "Writing the new binary beside its destination before renaming it into place. The path is the destination this Installer was configured with, joined to a file name read out of the unpacked package's bin/ directory - and that package has already been fetched over https, unpacked with every hostile shape refused, verified against our Ed25519 signature, and verified file by file against its own SHA256SUMS. Nothing from the request row reaches any of it: the row carries a version, whose shape relupdate.ValidVersion checks, and the address is built from upgrader.toml. Written-then-renamed rather than written in place because Linux refuses to write to a running executable (ETXTBSY) and rename(2) over an open file is fine.",
-      "snippet": "out, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o755)"
+      "reason": "Opening a directory only to fsync it, so a rename survives a power cut. The two callers pass the configured bin directory and the directory beside it that keeps the previous binaries; nothing is read out of either.",
+      "snippet": "d, err := os.Open(dir)"
     },
     {
-      "fingerprint": "da10131660a7df116adea6ee",
+      "fingerprint": "11e8165332f2811a35a64a84",
       "rule": "G304",
       "file": "internal/relupdate/install.go",
       "severity": "MEDIUM",
-      "reason": "Reading a binary out of the verified package. The path is the destination this Installer was configured with, joined to a file name read out of the unpacked package's bin/ directory - and that package has already been fetched over https, unpacked with every hostile shape refused, verified against our Ed25519 signature, and verified file by file against its own SHA256SUMS. Nothing from the request row reaches any of it: the row carries a version, whose shape relupdate.ValidVersion checks, and the address is built from upgrader.toml.",
+      "reason": "Reading a binary to copy it: either out of the verified package or, for the rollback, out of the installation's own bin directory. The names come from the signed SHA256SUMS - and that package has already been fetched over https, unpacked with every hostile shape refused, verified against our Ed25519 signature, verified file by file, and refused if it holds a file the list does not name. Nothing from the request row reaches any of it: the row carries a version, whose shape relupdate.ValidVersion checks, and the address is built from upgrader.toml.",
       "snippet": "in, err := os.Open(src)"
+    },
+    {
+      "fingerprint": "bdb70c1289653d25ad0cc560",
+      "rule": "G304",
+      "file": "internal/relupdate/install.go",
+      "severity": "MEDIUM",
+      "reason": "Writing a binary beside its destination before it is renamed into place, or into the directory that keeps the previous ones. The path is the destination this Installer was configured with, joined to a name from the signed SHA256SUMS; see the read above it for what the package went through first. Written-then-renamed rather than written in place because Linux refuses to write to a running executable (ETXTBSY) and rename(2) over an open file is fine.",
+      "snippet": "out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o755)"
     },
     {
       "fingerprint": "658de25b4b8c155ca39d8462",
@@ -386,12 +402,20 @@
       "snippet": "f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)"
     },
     {
-      "fingerprint": "6a8f23082195b09de5710e9a",
-      "rule": "G304",
-      "file": "internal/sast/cmd/deadcodediff/main.go",
+      "fingerprint": "9f0ab3e7d97a3f44d30012d0",
+      "rule": "G204",
+      "file": "internal/relupdate/runner.go",
       "severity": "MEDIUM",
-      "reason": "Development tool; the allowlist it reads is a tracked file in the repository, named by a flag whose default points at it. The fingerprint moved when readAllowlist grew its second return value in MOD1; the line and the reason are the same ones.",
-      "snippet": "body, err := os.ReadFile(path)"
+      "reason": "The same verified upgrader as the call above it, asked to apply its schema. No shell; the arguments are constants and the path of the configuration file this very process was started with. The new version's schema has to come from the new version's binary, because this process carries only the schema it was built with.",
+      "snippet": "out, err = exec.CommandContext(ctx, upgrader, \"-config\", r.ConfigPath, \"-apply-schema\").Output()"
+    },
+    {
+      "fingerprint": "b22e053db5c2c693be5ba2f6",
+      "rule": "G204",
+      "file": "internal/relupdate/runner.go",
+      "severity": "MEDIUM",
+      "reason": "The verified package's own upgrader, asked which schema it carries. The path is bin/upgrader under the root this code unpacked into its own 0700 directory, no part of it is from the request row, and the package has passed the signature, every checksum, and the refusal of any file the signed list does not name. No shell is involved and the one argument is a constant. It is no new trust: the same file is run with -version and installed a moment later.",
+      "snippet": "out, err := exec.CommandContext(ctx, upgrader, \"-schema-version\").CombinedOutput()"
     },
     {
       "fingerprint": "4ba3dae8a54c1bc9e1f2bf2e",
@@ -402,12 +426,12 @@
       "snippet": "f, err = os.Open(path)"
     },
     {
-      "fingerprint": "15ed33029fa76d5146f7fccb",
+      "fingerprint": "6a8f23082195b09de5710e9a",
       "rule": "G304",
-      "file": "internal/sast/cmd/sastdiff/main.go",
+      "file": "internal/sast/cmd/deadcodediff/main.go",
       "severity": "MEDIUM",
-      "reason": "Development tool, path from a command-line flag; the baseline it reads is a tracked file in the repository.",
-      "snippet": "bf, err := os.Open(baselinePath)"
+      "reason": "Development tool; the allowlist it reads is a tracked file in the repository, named by a flag whose default points at it. The fingerprint moved when readAllowlist grew its second return value in MOD1; the line and the reason are the same ones.",
+      "snippet": "body, err := os.ReadFile(path)"
     },
     {
       "fingerprint": "fa42d02f0b0211ce9728d1b4",
@@ -416,6 +440,14 @@
       "severity": "MEDIUM",
       "reason": "Development tool, path from a command-line flag chosen by whoever runs it.",
       "snippet": "rf, err := os.Open(reportPath)"
+    },
+    {
+      "fingerprint": "15ed33029fa76d5146f7fccb",
+      "rule": "G304",
+      "file": "internal/sast/cmd/sastdiff/main.go",
+      "severity": "MEDIUM",
+      "reason": "Development tool, path from a command-line flag; the baseline it reads is a tracked file in the repository.",
+      "snippet": "bf, err := os.Open(baselinePath)"
     },
     {
       "fingerprint": "deef7fcc5a79364178911970",
@@ -440,6 +472,14 @@
       "severity": "HIGH",
       "reason": "scoring.Score is clamped to MaxScore (100) where it is computed, so it cannot reach int16's range. If that clamp is ever removed the flagged line changes and this entry stops matching.",
       "snippet": "BotScore:        int16(result.Score),"
+    },
+    {
+      "fingerprint": "e8c380ec1485597f5bfb5c03",
+      "rule": "G115",
+      "file": "internal/storage/writer.go",
+      "severity": "HIGH",
+      "reason": "rows is a number of rows the flusher was holding, from len, so it is never negative. GaveUp has the one caller, internal/storage's flusher, and nothing from a request reaches it.",
+      "snippet": "func (w *Writer) GaveUp(rows int) { w.failed.Add(uint64(rows)) }"
     }
   ]
 }
