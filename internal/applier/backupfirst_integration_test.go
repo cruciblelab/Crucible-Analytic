@@ -18,6 +18,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/cruciblelab/crucible-analytic/internal/schemaver"
 	"github.com/cruciblelab/crucible-analytic/internal/testdb"
@@ -259,5 +260,101 @@ func TestTheRefusedSchemaCostsNoBackup(t *testing.T) {
 	}
 	if called {
 		t.Error("a request this binary refuses cost a backup first")
+	}
+}
+
+// recordedAs puts the version row where a test needs it, whether or not
+// anything has been applied here yet.
+func recordedAs(t *testing.T, a *Applier, version int, fingerprint string) {
+	t.Helper()
+	heldSchemaVersionLock(t, a)
+	if _, err := a.Pool.Exec(context.Background(), `
+		INSERT INTO schema_version (id, version, fingerprint, applied_by) VALUES (1, $1, $2, 'test')
+		ON CONFLICT (id) DO UPDATE SET version = $1, fingerprint = $2`, version, fingerprint); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestTheSchemaCanBeAppliedWithNothingInTheQueue: the mode a package's
+// upgrader is run in before its binaries are installed. Its rules are the
+// queued upgrade's, so each is asked of it here: an older database is
+// brought forward, a configured backup that fails stops it, and a newer
+// database is not taken backwards.
+func TestTheSchemaCanBeAppliedWithNothingInTheQueue(t *testing.T) {
+	a, _ := applierAndPanel(t)
+	ctx := context.Background()
+	defer recordedAs(t, a, schemaver.Version, schemaver.Fingerprint)
+	full := errors.New("no space left on device")
+
+	for _, c := range []struct {
+		name        string
+		version     int
+		fingerprint string
+		backup      error
+		backups     int
+		want        error
+		reaches     string
+	}{
+		{"an older database", 1, "older", nil, 1, nil, schemaver.Fingerprint},
+		{"a backup that fails", 1, "older", full, 1, ErrBackupFailed, "older"},
+		{"a newer database", schemaver.Version + 1, "newer", nil, 0, ErrNotThisBinary, "newer"},
+		{"the schema it carries", schemaver.Version, schemaver.Fingerprint, nil, 0, nil, schemaver.Fingerprint},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			recordedAs(t, a, c.version, c.fingerprint)
+			backups := 0
+			a.BackupFirst = func(ctx context.Context) (*int64, error) {
+				if st, err := schemaver.Read(ctx, a.Pool); err != nil || st.Fingerprint != c.fingerprint {
+					t.Errorf("the backup ran with the database already at %q (%v)", st.Fingerprint, err)
+				}
+				backups++
+				return nil, c.backup
+			}
+			if err := a.ApplyOwn(ctx); !errors.Is(err, c.want) {
+				t.Errorf("ApplyOwn: %v, want %v", err, c.want)
+			}
+			if backups != c.backups {
+				t.Errorf("%d backups were taken, want %d", backups, c.backups)
+			}
+			st, err := schemaver.Read(ctx, a.Pool)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if st.Fingerprint != c.reaches {
+				t.Errorf("the database is at %q, want %q", st.Fingerprint, c.reaches)
+			}
+		})
+	}
+}
+
+// TestABusyTableIsWaitedForWhenThereIsNoQueue: the queued upgrade leaves a
+// busy database for the next tick. A package's upgrader has no next tick,
+// so it tries again itself - and never waits inside a lock, which is what
+// would hold up the customer's writes.
+func TestABusyTableIsWaitedForWhenThereIsNoQueue(t *testing.T) {
+	a, _ := applierAndPanel(t)
+	ctx := context.Background()
+	recordedAs(t, a, 1, "older")
+	reader, err := testdb.Admin(t).Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = reader.Rollback(ctx) }()
+	if _, err := reader.Exec(ctx, `LOCK TABLE panel_upgrade_requests IN ACCESS SHARE MODE`); err != nil {
+		t.Fatal(err)
+	}
+
+	short, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	if err := a.ApplyOwn(short); err == nil {
+		t.Fatal("the schema was applied while a reader held a table the schema alters")
+	}
+
+	time.AfterFunc(time.Second, func() { _ = reader.Rollback(ctx) })
+	if err := a.ApplyOwn(ctx); err != nil {
+		t.Fatalf("the reader finished and the schema was still not applied: %v", err)
+	}
+	if st, err := schemaver.Read(ctx, a.Pool); err != nil || !st.Matches() {
+		t.Errorf("the database is at %+v (%v)", st, err)
 	}
 }

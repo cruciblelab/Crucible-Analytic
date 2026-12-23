@@ -6,9 +6,14 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/cruciblelab/crucible-analytic/internal/schemaver"
 )
 
 // The half that was missing: something that actually takes a queued
@@ -54,6 +59,11 @@ type Runner struct {
 	// distinguishable in the row.
 	Name   string
 	Logger *slog.Logger
+	// ConfigPath is the running upgrader's own configuration file. A
+	// package's upgrader is run with it when the package needs its schema
+	// applied first: it carries the database address and the backup
+	// settings that upgrade has to obey.
+	ConfigPath string
 	// WorkDir is where packages are unpacked. Empty means a temporary
 	// directory, removed afterwards.
 	WorkDir string
@@ -164,6 +174,17 @@ func (r Runner) carryOut(ctx context.Context, req *Request, log *slog.Logger) (s
 			"and nothing on this machine was changed: %w", err)
 	}
 
+	// The binaries are asked whether they run here before the schema is
+	// touched: a package for another architecture has to cost nothing.
+	if err := r.Install.runsHere(ctx, pkg); err != nil {
+		return "", false, err
+	}
+	if err := r.schemaFirst(ctx, pkg, log); err != nil {
+		return "", false, fmt.Errorf("%w. The services keep running the version they have, "+
+			"and no binary was replaced. To install %s by hand: KURULUM.md, section 13.5, "+
+			"\"Elle kurulum: dört adım\"", err, req.ToVersion)
+	}
+
 	log.Info("relupdate: installing")
 	res, err := r.Install.Install(ctx, pkg)
 	if err != nil {
@@ -260,6 +281,56 @@ func (r Runner) carryOut(ctx context.Context, req *Request, log *slog.Logger) (s
 		"previous version was put back and is running again. Nothing was lost; the "+
 		"release was refused by this machine rather than by its signature",
 		strings.Join(missing, ", "))
+}
+
+// schemaTimeout bounds the package's upgrader while it backs up and
+// applies its schema. Under StaleAfter, so a claim is never taken back
+// while the schema it asked for is still being applied.
+const schemaTimeout = 15 * time.Minute
+
+// schemaFirst brings the database to the schema the package needs.
+//
+// A binary refuses to start on a database without the columns it writes,
+// so binaries swapped in ahead of their schema do not come back and the
+// release is rolled back - every release with a schema change, every
+// time. The other way round is safe: a running binary does not mind a
+// column it has never heard of.
+//
+// The package's own upgrader does it, because this process carries only
+// the schema it was built with. That is no new trust: the same file is
+// executed a moment later, from the directory it is installed into.
+func (r Runner) schemaFirst(ctx context.Context, pkg Package, log *slog.Logger) error {
+	ctx, cancel := context.WithTimeout(ctx, schemaTimeout)
+	defer cancel()
+	upgrader := filepath.Join(pkg.Root, "bin", "upgrader")
+
+	out, err := exec.CommandContext(ctx, upgrader, "-schema-version").CombinedOutput()
+	var version int
+	var fingerprint string
+	if err == nil {
+		_, err = fmt.Sscanf(string(out), "version %d\nfingerprint %s", &version, &fingerprint)
+	}
+	if err != nil {
+		return fmt.Errorf("the package does not say which database schema it needs (%w: %s)",
+			err, said(out))
+	}
+
+	state, err := schemaver.Read(ctx, r.Pool)
+	if err != nil && !errors.Is(err, schemaver.ErrNoTable) {
+		return fmt.Errorf("reading the database's schema version: %w", err)
+	}
+	if state.Recorded && (state.Fingerprint == fingerprint || state.Version > version) {
+		return nil
+	}
+
+	log.Info("relupdate: applying the package's schema before its binaries",
+		"from", state.Version, "to", version)
+	out, err = exec.CommandContext(ctx, upgrader, "-config", r.ConfigPath, "-apply-schema").Output()
+	if err != nil {
+		return fmt.Errorf("the package needs schema version %d, the database is at %d, and it "+
+			"could not be applied (%w: %s)", version, state.Version, err, said(out))
+	}
+	return nil
 }
 
 func (r Runner) name() string {

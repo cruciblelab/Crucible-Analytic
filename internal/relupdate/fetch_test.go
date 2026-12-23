@@ -18,6 +18,7 @@ import (
 	"testing"
 
 	"github.com/cruciblelab/crucible-analytic/internal/releasesign"
+	"github.com/cruciblelab/crucible-analytic/internal/schemaver"
 )
 
 // A package, as a thing tests can build and then damage.
@@ -48,10 +49,26 @@ func newPkg(t testing.TB) pkg {
 		files: map[string]string{
 			"bin/panel":     "#!/bin/sh\necho panel\n",
 			"bin/collector": "#!/bin/sh\necho collector\n",
+			"bin/upgrader":  upgraderCarrying(schemaver.Version, schemaver.Fingerprint, "exit 1"),
 			"KURULUM.md":    "kurulum\n",
 			"VERSION":       "version: v0.20.0\n",
 		},
 	}
+}
+
+// upgraderCarrying is a package's upgrader as the running one sees it: it
+// answers -schema-version the way cmd/upgrader does, and runs onApply when
+// it is asked to apply that schema.
+func upgraderCarrying(version int, fingerprint, onApply string) string {
+	return fmt.Sprintf(`#!/bin/sh
+for arg in "$@"; do
+  case "$arg" in
+    -schema-version) printf 'version %d\nfingerprint %s\n'; exit 0 ;;
+    -apply-schema) %s ; exit $? ;;
+  esac
+done
+echo upgrader
+`, version, fingerprint, onApply)
 }
 
 // build returns the .tar.gz bytes.
@@ -193,7 +210,7 @@ func TestAGoodPackageIsFetchedAndVerified(t *testing.T) {
 	if err != nil {
 		t.Fatalf("a package we signed was refused: %v", err)
 	}
-	if want := []string{"collector", "panel"}; !slices.Equal(got.Binaries, want) {
+	if want := []string{"collector", "panel", "upgrader"}; !slices.Equal(got.Binaries, want) {
 		t.Errorf("the package's binaries are %v, want %v", got.Binaries, want)
 	}
 	root := got.Root

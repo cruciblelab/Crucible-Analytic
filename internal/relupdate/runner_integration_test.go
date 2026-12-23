@@ -22,6 +22,7 @@ package relupdate
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -33,6 +34,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/cruciblelab/crucible-analytic/internal/schemaver"
 	"github.com/cruciblelab/crucible-analytic/internal/testdb"
 )
 
@@ -50,6 +52,9 @@ func runnerQueue(t *testing.T) (asks, answers *pgxpool.Pool) {
 	t.Helper()
 	answers = testdb.Pool(t, testdb.SchemaAdmin)
 	asks = testdb.Pool(t, testdb.Panel)
+	// Carrying a request out reads the schema version, and other suites
+	// set that row to states their own tests need.
+	testdb.Lock(t, answers, testdb.SchemaVersionLock)
 	testdb.Lock(t, answers, testdb.ReleaseQueueLock)
 	t.Cleanup(func() {
 		// Swept by the role the DELETE policy names, which is the panel's.
@@ -532,4 +537,126 @@ func servedPackage(t *testing.T) (Source, string) {
 	p.signWith = priv
 	base, client := serve(t, p.build(t))
 	return newSource(t, base, client, pub), "v0.20.0"
+}
+
+// TestAPackageThatNeedsAnotherSchemaBringsItFirst is the update every
+// release with a schema change is, and the one the button could not make:
+// the new binaries refuse a database without their columns, so they were
+// swapped in, did not come back, and were rolled back - or, with no
+// restarter, stopped the services at the next restart.
+//
+// Two packages against one database: one carrying the schema the database
+// already has, and one a version ahead.
+func TestAPackageThatNeedsAnotherSchemaBringsItFirst(t *testing.T) {
+	asks, pool := runnerQueue(t)
+	ctx := context.Background()
+
+	const needs = "f00d"
+	for _, c := range []struct {
+		name     string
+		upgrader func(onApply string) string
+		// applyExits is what the package's upgrader answers when it is
+		// asked to apply its schema.
+		applyExits int
+		applies    bool
+		installs   bool
+		// panel is what the package's panel answers when it is run.
+		panel int
+	}{
+		{"the schema it carries is the database's", func(do string) string {
+			return upgraderCarrying(schemaver.Version, schemaver.Fingerprint, do)
+		}, 0, false, true, 0},
+		{"one version ahead", func(do string) string {
+			return upgraderCarrying(schemaver.Version+1, needs, do)
+		}, 0, true, true, 0},
+		{"one version ahead, and the schema cannot be applied", func(do string) string {
+			return upgraderCarrying(schemaver.Version+1, needs, do)
+		}, 1, true, false, 0},
+		{"one version ahead, and a binary that does not run here", func(do string) string {
+			return upgraderCarrying(schemaver.Version+1, needs, do)
+		}, 0, false, false, 1},
+		// Going back: older binaries run on a newer schema, so there is
+		// nothing to apply and nothing to refuse.
+		{"one version behind", func(do string) string {
+			return upgraderCarrying(schemaver.Version-1, needs, do)
+		}, 0, false, true, 0},
+		{"its upgrader does not say which schema it carries", func(string) string {
+			return "#!/bin/sh\necho upgrader\n"
+		}, 0, false, false, 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			prefix := t.TempDir()
+			installed := filepath.Join(prefix, "bin", "collector")
+			writeBinary(t, filepath.Dir(installed), "collector", "old", 0)
+			before := run(t, installed)
+
+			// What the package's upgrader saw when it was asked: the
+			// arguments, and the collector that was installed then.
+			seen := filepath.Join(t.TempDir(), "seen")
+			do := fmt.Sprintf(`echo "$@" > %[1]s; cat %[2]s >> %[1]s; echo "tables were busy"; (exit %[3]d)`,
+				seen, installed, c.applyExits)
+
+			priv, pub := keys(t)
+			p := newPkg(t)
+			p.signWith = priv
+			p.files["bin/upgrader"] = c.upgrader(do)
+			p.files["bin/panel"] = fmt.Sprintf("#!/bin/sh\nexit %d\n", c.panel)
+			base, client := serve(t, p.build(t))
+
+			if _, err := Ask(ctx, asks, Actor{Kind: "user", Label: "test"}, "", "v0.0.1", "v0.20.0"); err != nil {
+				t.Fatal(err)
+			}
+			runner := Runner{
+				Pool: pool, Source: newSource(t, base, client, pub), Name: "test-upgrader",
+				Install: Installer{Prefix: prefix}, ConfigPath: "/etc/x/upgrader.toml",
+				Restart: Doorbell{Dir: filepath.Join(t.TempDir(), "no-restarter")},
+			}
+			_, runErr := runner.RunOnce(ctx)
+
+			call, err := os.ReadFile(seen)
+			if applied := err == nil; applied != c.applies {
+				t.Fatalf("the package's upgrader was asked to apply its schema: %v, want %v (%v)",
+					applied, c.applies, runErr)
+			}
+			if c.applies {
+				args, collector, _ := strings.Cut(string(call), "\n")
+				if args != "-config /etc/x/upgrader.toml -apply-schema" {
+					t.Errorf("the package's upgrader was run with %q", args)
+				}
+				if collector != before {
+					t.Error("the binaries were replaced before the schema was applied: a service " +
+						"restarted in between would have refused to start")
+				}
+			}
+
+			if got := run(t, installed) != before; got != c.installs {
+				t.Errorf("the collector was replaced: %v, want %v (%v)", got, c.installs, runErr)
+			}
+			if (runErr == nil) != c.installs {
+				t.Errorf("the update ended with %v", runErr)
+			}
+			if c.installs {
+				return
+			}
+			// The row is all the person at the page has, so it has to
+			// say what happened, that nothing was replaced, and what to
+			// do instead.
+			latest, err := Latest(ctx, pool)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := []string{"no binary was replaced", "KURULUM.md", "Elle kurulum: dört adım"}
+			if c.applies {
+				want = append(want, "tables were busy")
+			}
+			if c.panel != 0 {
+				want = []string{"nothing was replaced", "panel (exit status 1)"}
+			}
+			for _, w := range want {
+				if !strings.Contains(latest.ErrorChain, w) {
+					t.Errorf("the row does not say %q: %s", w, latest.ErrorChain)
+				}
+			}
+		})
+	}
 }

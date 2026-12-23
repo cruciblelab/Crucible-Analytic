@@ -190,7 +190,16 @@ func (a *Applier) RunOnce(ctx context.Context) (*upgrade.Request, error) {
 	// After the claim, so a deployment with nothing queued never copies
 	// its database on a timer. After the fingerprint check, so a request
 	// this binary is about to refuse does not cost a backup first.
-	if err := a.backUp(ctx, req, log); err != nil {
+	if err := a.backUp(ctx, log); err != nil {
+		// Failed rather than requeued. A requeue would retry on the next
+		// tick, and every one of the reasons a backup fails here - a full
+		// disk, a directory nobody can write - is a reason that does not
+		// clear by itself. Retrying would fill the log with the same line
+		// every thirty seconds while the customer's page said "Sırada".
+		if finishErr := upgrade.Finish(ctx, a.Pool, req.ID, upgrade.StateFailed, nil,
+			err.Error()); finishErr != nil {
+			return req, errors.Join(err, finishErr)
+		}
 		return req, err
 	}
 
@@ -230,6 +239,55 @@ func (a *Applier) RunOnce(ctx context.Context) (*upgrade.Request, error) {
 	}
 	req.State = upgrade.StateSucceeded
 	return req, nil
+}
+
+// busyRetry is how long ApplyOwn waits before trying a busy table again.
+const busyRetry = 2 * time.Second
+
+// ApplyOwn brings the database to the schema this binary carries, with no
+// request in the queue.
+//
+// For a package that is about to be installed: its binaries refuse a
+// database without their columns, so its upgrader is run once, before
+// anything is replaced (relupdate.Runner). Only the panel may write a
+// request, and it already has: the one that asked for the package.
+//
+// The rules are RunOnce's. The backup comes first and a configured one
+// that fails stops it, and a busy table is given way to - by trying again
+// until ctx ends, because there is no queue to leave the work in.
+func (a *Applier) ApplyOwn(ctx context.Context) error {
+	state, err := schemaver.Read(ctx, a.Pool)
+	switch {
+	case err != nil && !errors.Is(err, schemaver.ErrNoTable):
+		return err
+	case state.Matches():
+		return nil
+	case state.Recorded && state.Version > schemaver.Version:
+		return fmt.Errorf("%w: the database is at version %d and this binary carries %d",
+			ErrNotThisBinary, state.Version, schemaver.Version)
+	}
+
+	log := a.logger().With("from", state.Version, "to", schemaver.Version)
+	if err := a.backUp(ctx, log); err != nil {
+		return err
+	}
+	for {
+		log.Info("upgrade: applying")
+		_, err := a.apply(ctx)
+		if err == nil {
+			log.Info("upgrade: applied", "version", schemaver.Version)
+			return nil
+		}
+		if !isLockTimeout(err) {
+			return err
+		}
+		log.Warn("upgrade: the tables were busy, trying again", "err", err)
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("the tables stayed busy, so the schema is not complete yet: %w", err)
+		case <-time.After(busyRetry):
+		}
+	}
 }
 
 // lockTimeout is how long the applier will wait for any single lock.
@@ -401,10 +459,8 @@ func short(fingerprint string) string {
 // backUp takes the pre-upgrade copy, and decides what a failure means.
 //
 // Returns nil when the upgrade should go ahead - including when the
-// backup failed in a way the caller called optional. Returns an error
-// only when the request has already been recorded as failed, so the
-// caller's job is to stop.
-func (a *Applier) backUp(ctx context.Context, req *upgrade.Request, log *slog.Logger) error {
+// backup failed in a way the caller called optional. An error means stop.
+func (a *Applier) backUp(ctx context.Context, log *slog.Logger) error {
 	if a.BackupFirst == nil {
 		return nil
 	}
@@ -427,15 +483,5 @@ func (a *Applier) backUp(ctx context.Context, req *upgrade.Request, log *slog.Lo
 	}
 
 	log.Error("upgrade: stopped before applying, because the backup failed", "err", err)
-	stopped := fmt.Errorf("%w: %w", ErrBackupFailed, err)
-	// Failed rather than requeued. A requeue would retry on the next
-	// tick, and every one of the reasons a backup fails here - a full
-	// disk, a directory nobody can write - is a reason that does not
-	// clear by itself. Retrying would fill the log with the same line
-	// every thirty seconds while the customer's page said "Sırada".
-	if finishErr := upgrade.Finish(ctx, a.Pool, req.ID, upgrade.StateFailed, nil,
-		stopped.Error()); finishErr != nil {
-		return errors.Join(stopped, finishErr)
-	}
-	return stopped
+	return fmt.Errorf("%w: %w", ErrBackupFailed, err)
 }

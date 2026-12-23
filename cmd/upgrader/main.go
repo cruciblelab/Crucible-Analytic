@@ -67,6 +67,8 @@ func main() {
 	showVersion := flag.Bool("version", false, "print the build version and exit")
 	schemaVersion := flag.Bool("schema-version", false,
 		"print the schema version and fingerprint this build carries, then exit")
+	applySchema := flag.Bool("apply-schema", false,
+		"bring the database to the schema this build carries, backup first, then exit")
 	restoreFile := flag.String("restore", "",
 		"put this backup file into the empty database [backup] restore_dsn names, then exit")
 	flag.Parse()
@@ -192,6 +194,7 @@ func main() {
 		Install: relupdate.Installer{
 			Prefix: cfg.Release.InstallPrefix(),
 		},
+		ConfigPath: *configPath,
 		// The restarter, if one is installed.
 		//
 		// Zero value when it is not, and Configured() reports that by
@@ -335,6 +338,22 @@ func main() {
 
 	a.BackupOptional = backupOptional
 
+	if *applySchema {
+		// Ten minutes for the backup and the wait for busy tables, inside
+		// the fifteen the upgrader that runs this allows (relupdate).
+		ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+		defer cancel()
+		if err := a.ApplyOwn(ctx); err != nil {
+			logger.Error("upgrader: the schema was not applied", "err", err)
+			// And on stdout, which is what the upgrader that ran this
+			// puts on the request's row.
+			fmt.Println(err)
+			os.Exit(1)
+		}
+		fmt.Printf("the database is at schema version %d\n", schemaver.Version)
+		return
+	}
+
 	// The log tree's ages, from this process's own file (W4a): the pass
 	// logging.Setup used to make at startup, made here instead. Under
 	// the timer this is every run; the loop below keeps it hourly.
@@ -401,14 +420,10 @@ func runOnce(ctx context.Context, a *applier.Applier, checker relupdate.Checker,
 	// already recorded and logged whatever went wrong.
 	_ = checker.RunOnce(ctx)
 
-	// The binaries, before the schema.
-	//
-	// Order matters and this is the safe one: a new binary expecting a
-	// newer schema refuses to start rather than writing into a table
-	// with no column for it (L2), which is a service that stops loudly.
-	// The reverse - schema first - leaves a database ahead of every
-	// running binary, and an old binary against a new schema is the
-	// case L2 does *not* refuse.
+	// The release, before the schema queue. A package that needs a newer
+	// schema applies it itself before its binaries go in
+	// (relupdate.Runner), so this order decides nothing about which of
+	// the two reaches the database first.
 	//
 	// Its failure does not stop the schema pass: they are independent
 	// requests and somebody may be waiting on either.

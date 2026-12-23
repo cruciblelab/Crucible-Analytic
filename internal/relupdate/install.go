@@ -198,30 +198,10 @@ func (in Installer) Install(ctx context.Context, pkg Package) (Result, error) {
 	var res Result
 
 	root, newBins := pkg.Root, pkg.Binaries
-	if len(newBins) == 0 {
-		return res, ErrNoBinaries
-	}
 
 	// ---- 1. every new binary runs, before anything is touched ----
-	//
-	// All of them, not the first failure's worth: an operator who is
-	// told "collector is for the wrong architecture" and then, after
-	// fixing nothing, "beacon is too" has been made to do the same
-	// investigation twice.
-	verify := in.Verify
-	if verify == nil {
-		verify = versionCheck
-	}
-	var refused []string
-	for _, b := range newBins {
-		if err := verify(ctx, filepath.Join(root, "bin", b)); err != nil {
-			refused = append(refused, fmt.Sprintf("%s (%v)", b, err))
-		}
-	}
-	if len(refused) > 0 {
-		return res, fmt.Errorf("relupdate: refusing to install a package whose "+
-			"binaries do not run on this machine, and nothing was replaced: %s",
-			strings.Join(refused, "; "))
+	if err := in.runsHere(ctx, pkg); err != nil {
+		return res, err
 	}
 
 	binDir := filepath.Join(in.Prefix, "bin")
@@ -291,7 +271,7 @@ func (in Installer) Install(ctx context.Context, pkg Package) (Result, error) {
 	// before the move would not notice a copy that lost its executable
 	// bit.
 	for _, b := range res.Installed {
-		if err := verify(ctx, filepath.Join(binDir, b)); err != nil {
+		if err := in.verify(ctx, filepath.Join(binDir, b)); err != nil {
 			rollback(saved, binDir, added)
 			res.Installed = nil
 			res.RolledBack = true
@@ -323,6 +303,39 @@ func (in Installer) Install(ctx context.Context, pkg Package) (Result, error) {
 		res.Restarted = names
 	}
 	return res, nil
+}
+
+// runsHere reports whether every binary of the package runs on this
+// machine, asked in the unpacked directory, where the answer costs
+// nothing.
+//
+// All of them, not the first failure's worth: an operator who is told
+// "collector is for the wrong architecture" and then, after fixing
+// nothing, "beacon is too" has been made to do the same investigation
+// twice.
+func (in Installer) runsHere(ctx context.Context, pkg Package) error {
+	if len(pkg.Binaries) == 0 {
+		return ErrNoBinaries
+	}
+	var refused []string
+	for _, b := range pkg.Binaries {
+		if err := in.verify(ctx, filepath.Join(pkg.Root, "bin", b)); err != nil {
+			refused = append(refused, fmt.Sprintf("%s (%v)", b, err))
+		}
+	}
+	if len(refused) > 0 {
+		return fmt.Errorf("relupdate: refusing to install a package whose "+
+			"binaries do not run on this machine, and nothing was replaced: %s",
+			strings.Join(refused, "; "))
+	}
+	return nil
+}
+
+func (in Installer) verify(ctx context.Context, path string) error {
+	if in.Verify != nil {
+		return in.Verify(ctx, path)
+	}
+	return versionCheck(ctx, path)
 }
 
 // rollback puts the saved binaries back and removes the added ones.
@@ -419,16 +432,21 @@ func versionCheck(ctx context.Context, path string) error {
 		// The output is in the message. "exit status 1" alone sends
 		// somebody to read a log that may not exist yet; the binary's
 		// own complaint usually names the missing library.
-		trimmed := strings.TrimSpace(string(out))
-		if len(trimmed) > 200 {
-			trimmed = trimmed[:200] + "..."
+		if s := said(out); s != "" {
+			return fmt.Errorf("%w: %s", err, s)
 		}
-		if trimmed == "" {
-			return err
-		}
-		return fmt.Errorf("%w: %s", err, trimmed)
+		return err
 	}
 	return nil
+}
+
+// said is a program's output as a message can carry it.
+func said(out []byte) string {
+	s := strings.TrimSpace(string(out))
+	if len(s) > 300 {
+		s = strings.ToValidUTF8(s[:300], "") + "..."
+	}
+	return s
 }
 
 // Restore puts a checkpoint back.

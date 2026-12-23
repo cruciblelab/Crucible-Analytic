@@ -3053,6 +3053,15 @@ root'un yazabildiği `/opt/crucible-analytic/libexec/`'te; bu sürümün
 programları `sudo -u crucible` ile çalıştırın — bu belgedeki `-version`
 ve bot verisi satırları öyle yazıldı.
 
+**Yeni sürüm yeni bir şema istiyorsa** yükseltici önce onu uygular,
+binary'leri sonra değiştirir: paketin kendi yükselticisi, "Şema
+yükseltmesi" düğmesinin kurallarıyla çalışır. Yedek ayarlıysa önce yedek
+alınır; alınamazsa ya da şema uygulanamazsa **hiçbir binary
+değiştirilmez**, servisler eski sürümle çalışmaya devam eder ve satırda
+sebep yazar. O durumda yukarıdaki dört adımla geçin. v0.24.0+L4 ve
+öncesinin yükselticisi şemaya bakmadan binary'leri değiştiriyordu: o
+sürümlerden bu sürüme de dört adımla geçin.
+
 **`install.sh`'ı yeniden çalıştırmak bunu geri almaz.** Elle yeni sürüme
 geçerken dizin yükselticinin grubunda ve `0775` ise olduğu gibi
 bırakılıyor ve bu söyleniyor.
