@@ -13,6 +13,7 @@ import (
 	"github.com/cruciblelab/crucible-analytic/internal/privacy"
 	"github.com/cruciblelab/crucible-analytic/internal/ratestore"
 	"github.com/cruciblelab/crucible-analytic/internal/scoring"
+	"github.com/cruciblelab/crucible-analytic/internal/textsafe"
 )
 
 // GeoResolver resolves an IP to country/ASN info for enriching rows before
@@ -119,17 +120,22 @@ func BuildRows(snapshots []ratestore.Snapshot, flushTime time.Time, opts RowOpti
 			// Last use of the whole address. What reaches the row - and
 			// therefore the disk - is the masked network, plus a keyed
 			// token in full mode. The raw address goes nowhere.
-			IP:              maskedFor(snap.IP, opts),
-			IPHash:          tokenFor(snap.IP, opts),
-			JA4:             snap.JA4,
+			IP:     maskedFor(snap.IP, opts),
+			IPHash: tokenFor(snap.IP, opts),
+			// The three texts that came from outside, made storable where
+			// the row is built: the fingerprint carries bytes a client
+			// chose, the other two are a downloaded dataset's. Each is
+			// clean where it is made today; a value the column refuses
+			// would cost the whole flush, so it is asked again here.
+			JA4:             textsafe.Storable(snap.JA4),
 			PrevWindowCount: snap.PrevWindowCount,
 			CurrWindowCount: snap.CurrWindowCount,
 			RequestRate:     snap.EstimatedRate,
 			BotScore:        int16(result.Score),
 			IsKnownBotJA4:   result.IsKnownBotJA4,
-			Country:         geo.Country,
+			Country:         textsafe.Storable(geo.Country),
 			ASN:             geo.ASN,
-			ASNName:         geo.ASNName,
+			ASNName:         textsafe.Storable(geo.ASNName),
 			IsKnownBotASN:   result.IsKnownBotASN,
 		})
 	}

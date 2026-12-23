@@ -155,15 +155,57 @@ func TestAlpnToken_NonASCIIFirstByteBecomesLiteral99(t *testing.T) {
 	}
 }
 
-func TestAlpnToken_ASCIIFirstByteWithNonASCIILastByteIsNotSanitized(t *testing.T) {
-	// The reference implementation only checks the first byte; it does not
-	// special-case a non-ASCII last byte. Matching that exactly (rather
-	// than a more "defensively correct" independent check) is the point of
-	// cross-validation - see the Fingerprint doc comment.
-	got := alpnToken(string([]byte{'A', 0xff}))
-	want := string([]byte{'A', 0xff})
-	if got != want {
-		t.Errorf("alpnToken(ASCII first, non-ASCII last) = %q, want %q (unsanitized, matching reference)", got, want)
+// Whatever bytes a client puts in its first ALPN value, the token is two
+// printable ASCII characters.
+//
+// A fingerprint is stored in a TEXT column, in a batch with every other
+// visitor's row, and PostgreSQL refuses the whole batch over one NUL or
+// one byte that is not UTF-8. The bytes are the client's: a hello whose
+// ALPN is "h" and 0xff erased every row of its flush interval, before any
+// authentication and without completing the handshake.
+func TestAlpnToken_EveryPairOfBytesGivesAStorableToken(t *testing.T) {
+	for first := 0; first < 256; first++ {
+		for last := 0; last < 256; last++ {
+			got := alpnToken(string([]byte{byte(first), byte(last)}))
+			if len(got) != 2 || got[0] < 0x20 || got[0] > 0x7e || got[1] < 0x20 || got[1] > 0x7e {
+				t.Fatalf("alpnToken(%#02x %#02x) = %q, want two printable ASCII characters", first, last, got)
+			}
+		}
+	}
+}
+
+// The bytes are printed in hex when one of them cannot be printed itself:
+// the JA4 specification's rule, first digit of the first byte and last
+// digit of the last. Examples from its text where it has them.
+func TestAlpnToken_AByteThatCannotBePrintedIsWrittenInHex(t *testing.T) {
+	for _, tc := range []struct{ in, want string }{
+		{"0\xab", "3b"},
+		{"01\xab\xcd", "3d"},
+		{"h\xff", "6f"},
+		{"h\x00", "60"},
+		{"\x00", "00"},
+		{"\x01h", "08"},
+		{"h\x7f", "6f"},
+		{"\x1f", "1f"},
+	} {
+		if got := alpnToken(tc.in); got != tc.want {
+			t.Errorf("alpnToken(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
+
+// What clients really send is untouched: the token is part of the
+// fingerprint the known-bot set is matched on, and of every row already
+// stored.
+func TestAlpnToken_TheValuesClientsSendKeepTheirToken(t *testing.T) {
+	for in, want := range map[string]string{
+		"h2": "h2", "http/1.1": "h1", "http/1.0": "h0", "h3": "h3", "http/0.9": "h9",
+		"spdy/3.1": "s1", "acme-tls/1": "a1", "dot": "dt", "imap": "ip", "h2c": "hc",
+		"x": "xx", "": "00", "a ": "a ", "a~": "a~",
+	} {
+		if got := alpnToken(in); got != want {
+			t.Errorf("alpnToken(%q) = %q, want %q", in, got, want)
+		}
 	}
 }
 

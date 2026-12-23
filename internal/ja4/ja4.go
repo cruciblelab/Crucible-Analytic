@@ -36,7 +36,8 @@ var versionTokens = map[uint16]string{
 // earlier, unvalidated version of this function, and both now match
 // FoxIO. It also surfaced a real, unresolved disagreement between FoxIO
 // and Wireshark on those same two edge cases; this implementation follows
-// FoxIO (it wrote the spec), and TestFingerprint_WiresharkCrossValidation
+// FoxIO (it wrote the spec) wherever the result can be stored - see
+// alpnToken for the one case where it cannot - and TestFingerprint_WiresharkCrossValidation
 // pins the discrepancy with an explanation rather than hiding it.
 func Fingerprint(ch *ClientHello) string {
 	return partA(ch) + "_" + partB(ch) + "_" + partC(ch)
@@ -83,13 +84,19 @@ func capCount(n int) int {
 	return n
 }
 
-// alpnToken returns the first and last byte of the first offered ALPN
-// protocol string, matching python/ja4.py's to_ja4() exactly: only the
-// first (truncated) byte is checked, and if its value is non-ASCII
-// (> 0x7f), the whole token becomes "99" rather than substituting byte by
-// byte. A non-ASCII *last* byte with an ASCII first byte is not specially
-// handled by the reference either, so neither is it here. A zero-length
+// alpnToken returns the first and last character of the first offered
+// ALPN protocol, always as two printable ASCII characters. A zero-length
 // protocol name (malformed input) falls back to "00".
+//
+//   - Both bytes printable: the two bytes themselves. Every value a real
+//     client sends is here ("h2" -> "h2", "http/1.1" -> "h1").
+//   - First byte above 0x7f: "99", as python/ja4.py's to_ja4() does. The
+//     known-bot set and the rows already stored carry that spelling.
+//   - Otherwise the specification's hex rule: the first hex digit of the
+//     first byte and the last hex digit of the last ("h\xff" -> "6f").
+//     The reference copies the raw byte here, and a raw byte cannot be
+//     stored: PostgreSQL refuses a NUL and anything that is not UTF-8, and
+//     refuses every other visitor's row in the same batch with it.
 func alpnToken(proto string) string {
 	if proto == "" {
 		return "00"
@@ -98,8 +105,16 @@ func alpnToken(proto string) string {
 	if first > 0x7f {
 		return "99"
 	}
+	if !printable(first) || !printable(last) {
+		const digits = "0123456789abcdef"
+		return string([]byte{digits[first>>4], digits[last&0x0f]})
+	}
 	return string([]byte{first, last})
 }
+
+// printable reports whether b is a printable ASCII character, the space
+// included.
+func printable(b byte) bool { return b >= 0x20 && b <= 0x7e }
 
 // partB is the truncated SHA256 of the sorted, comma-joined, 4-hex-digit
 // cipher suite list - or the literal "000000000000" if there are no

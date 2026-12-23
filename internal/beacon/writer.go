@@ -3,14 +3,16 @@ package beacon
 import (
 	"context"
 	"fmt"
-	"github.com/cruciblelab/crucible-analytic/internal/resources"
-	"github.com/cruciblelab/crucible-analytic/internal/schemaver"
 	"log/slog"
 	"sync/atomic"
 	"time"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/cruciblelab/crucible-analytic/internal/logging"
+	"github.com/cruciblelab/crucible-analytic/internal/resources"
+	"github.com/cruciblelab/crucible-analytic/internal/rowcopy"
+	"github.com/cruciblelab/crucible-analytic/internal/schemaver"
 )
 
 const tableName = "beacon_events"
@@ -81,6 +83,8 @@ type Writer struct {
 	dropped atomic.Uint64
 	written atomic.Uint64
 	logger  *slog.Logger
+	// refusals bounds the line about rows the database refused.
+	refusals logging.Bounded
 }
 
 // WriterConfig configures a Writer. Zero values get sensible defaults.
@@ -296,12 +300,11 @@ func (w *Writer) flush(ctx context.Context, batch []Row) []Row {
 // WriteRows batch-inserts rows via COPY and returns how many were
 // written. Exported so integration tests can write directly without
 // going through the buffer.
+//
+// Rows the database refuses for what they hold are left out, counted as
+// dropped and logged, and the rest are written - see internal/rowcopy.
 func (w *Writer) WriteRows(ctx context.Context, rows []Row) (int64, error) {
-	if len(rows) == 0 {
-		return 0, nil
-	}
-
-	n, err := w.pool.CopyFrom(ctx, pgx.Identifier{tableName}, columns, pgx.CopyFromSlice(len(rows), func(i int) ([]any, error) {
+	res, err := rowcopy.Write(ctx, w.pool, rowcopy.Table{Name: tableName, Columns: columns}, len(rows), func(i int) []any {
 		r := rows[i]
 		return []any{
 			r.Time, r.SiteID, r.VisitorID, r.EventType, r.EventName,
@@ -311,12 +314,19 @@ func (w *Writer) WriteRows(ctx context.Context, rows []Row) (int64, error) {
 			r.Campaign.Source, r.Campaign.Medium, r.Campaign.Name,
 			r.Campaign.Term, r.Campaign.Content, r.Campaign.Ref,
 			r.Campaign.ClickIDSource, r.Campaign.ClickID, r.storedAutoReason(),
-		}, nil
-	}))
+		}
+	})
 	if err != nil {
-		return n, fmt.Errorf("beacon: copy rows: %w", err)
+		return 0, fmt.Errorf("beacon: copy rows: %w", err)
 	}
-	return n, nil
+	if res.Refused > 0 {
+		w.dropped.Add(uint64(res.Refused))
+		if w.refusals.Allow(w.log(), slog.LevelError, logging.CategoryError, "beacon: rows refused") {
+			w.log().Error("beacon: the database refused some events for what they hold; the rest of the batch was written",
+				"rows", res.Refused, "written", res.Written, "err", res.Reason)
+		}
+	}
+	return res.Written, nil
 }
 
 // Pool exposes the connection pool so a service can read settings

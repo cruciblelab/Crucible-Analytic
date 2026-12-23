@@ -3,12 +3,15 @@ package storage
 import (
 	"context"
 	"fmt"
-	"github.com/cruciblelab/crucible-analytic/internal/resources"
-	"github.com/cruciblelab/crucible-analytic/internal/schemaver"
+	"log/slog"
 	"sync/atomic"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/cruciblelab/crucible-analytic/internal/logging"
+	"github.com/cruciblelab/crucible-analytic/internal/resources"
+	"github.com/cruciblelab/crucible-analytic/internal/rowcopy"
+	"github.com/cruciblelab/crucible-analytic/internal/schemaver"
 )
 
 const tableName = "traffic_snapshots"
@@ -27,6 +30,13 @@ var columns = []string{
 // INSERTs.
 type Writer struct {
 	pool *pgxpool.Pool
+
+	// Logger receives the line about rows the database refused; nil means
+	// slog.Default().
+	Logger *slog.Logger
+	// refusals bounds that line: a flood of refused rows is a flood of
+	// flushes with refused rows in them.
+	refusals logging.Bounded
 
 	// Counters, for the health page.
 	//
@@ -66,31 +76,47 @@ func NewWriter(ctx context.Context, databaseURL string) (*Writer, error) {
 }
 
 // WriteRows batch-inserts rows via COPY and returns how many were written.
+//
+// Rows the database refuses for what they hold are left out, counted as
+// failed and logged, and the rest are written: fewer than len(rows) with
+// a nil error means that. With an error, no row was written - or, when
+// the connection was lost under the commit, nobody can say (rowcopy); a
+// caller that writes the interval again then risks a second summary of
+// the same addresses, which reads as addresses seen in two intervals.
 func (w *Writer) WriteRows(ctx context.Context, rows []Row) (int64, error) {
-	if len(rows) == 0 {
-		return 0, nil
-	}
-
-	n, err := w.pool.CopyFrom(ctx, pgx.Identifier{tableName}, columns, pgx.CopyFromSlice(len(rows), func(i int) ([]any, error) {
+	res, err := rowcopy.Write(ctx, w.pool, rowcopy.Table{Name: tableName, Columns: columns}, len(rows), func(i int) []any {
 		r := rows[i]
 		return []any{
 			r.Time, r.SiteID, r.storedIP(), r.storedIPHash(), r.JA4, r.PrevWindowCount, r.CurrWindowCount,
 			r.RequestRate, r.BotScore, r.IsKnownBotJA4,
 			r.Country, r.ASN, r.ASNName, r.IsKnownBotASN,
-		}, nil
-	}))
+		}
+	})
 	if err != nil {
 		w.failed.Add(uint64(len(rows))) // len is never negative
-		return n, fmt.Errorf("storage: copy rows: %w", err)
+		return 0, fmt.Errorf("storage: copy rows: %w", err)
 	}
-	// Guarded rather than asserted. n is the row count CopyFrom returns
-	// on success, so the error path above has already returned and it is
-	// never negative - and a comparison is cheaper than a comment
-	// promising that stays true.
-	if n > 0 {
-		w.written.Add(uint64(n))
+	if res.Refused > 0 {
+		w.failed.Add(uint64(res.Refused))
+		if w.refusals.Allow(w.logger(), slog.LevelError, logging.CategoryError, "storage: rows refused") {
+			w.logger().Error("the database refused some rows for what they hold; the rest of the flush was written",
+				"rows", res.Refused, "written", res.Written, "err", res.Reason)
+		}
 	}
-	return n, nil
+	// Guarded rather than asserted: a count of rows is never negative,
+	// and a comparison is cheaper than a comment promising that stays
+	// true.
+	if res.Written > 0 {
+		w.written.Add(uint64(res.Written))
+	}
+	return res.Written, nil
+}
+
+func (w *Writer) logger() *slog.Logger {
+	if w.Logger != nil {
+		return w.Logger
+	}
+	return slog.Default()
 }
 
 // Counters reports rows written and rows lost to a failed write, since

@@ -3,6 +3,8 @@ package ja4
 import (
 	"path/filepath"
 	"testing"
+
+	"github.com/cruciblelab/crucible-analytic/internal/textsafe"
 )
 
 // Fuzzing the two functions in this repository that read bytes chosen by
@@ -84,12 +86,13 @@ func FuzzParseClientHelloFromRecords(f *testing.F) {
 			t.Fatal("no error and no ClientHello; a caller would dereference nil")
 		}
 		// Fingerprinting is the next thing the proxy does with it, on the
-		// same goroutine, so a panic there reaches the same process. Its
-		// return value is not asserted on: Fingerprint builds fixed-width
-		// tokens with fmt.Sprintf and cannot return "", so a check for
-		// that would be a check that can never fire. Running it is the
-		// point.
-		Fingerprint(ch)
+		// same goroutine, so a panic there reaches the same process. And
+		// what it returns goes into a TEXT column in a batch with every
+		// other visitor's row, so one byte the column refuses costs all
+		// of them.
+		if fp := Fingerprint(ch); textsafe.Storable(fp) != fp {
+			t.Fatalf("Fingerprint returned %q, which cannot be stored as it is", fp)
+		}
 	})
 }
 
@@ -119,6 +122,8 @@ func FuzzParseClientHello(f *testing.F) {
 		if ch == nil {
 			t.Fatal("no error and no ClientHello; a caller would dereference nil")
 		}
-		Fingerprint(ch)
+		if fp := Fingerprint(ch); textsafe.Storable(fp) != fp {
+			t.Fatalf("Fingerprint returned %q, which cannot be stored as it is", fp)
+		}
 	})
 }
