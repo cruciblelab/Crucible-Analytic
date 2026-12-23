@@ -309,3 +309,38 @@ func waitFor(t *testing.T, cond func() bool, what string) {
 	}
 	t.Fatalf("timed out waiting for %s", what)
 }
+
+// The queue is told before the connections are closed. The other way round
+// every close frees a slot for a connection that has not heard yet.
+func TestTheDeadlineEndsTheQueueBeforeItFreesASlot(t *testing.T) {
+	client, peer := net.Pipe()
+	defer peer.Close()
+	live := newConnSet()
+	c := &closeFlag{Conn: client}
+	tr := live.add(c)
+	done := make(chan struct{})
+	told := false
+	r := drain(live, done, func() {
+		told = true
+		if c.closed.Load() {
+			t.Error("the connection was closed, and its slot freed, before the queue was told to stop")
+		}
+		live.remove(tr)
+		close(done)
+	}, time.Hour, 10*time.Millisecond)
+	if !told || !c.closed.Load() || r.cut != 1 {
+		t.Errorf("told = %v, closed = %v, cut = %d; want the queue told and one connection cut",
+			told, c.closed.Load(), r.cut)
+	}
+}
+
+// closeFlag remembers that it was closed.
+type closeFlag struct {
+	net.Conn
+	closed atomic.Bool
+}
+
+func (c *closeFlag) Close() error {
+	c.closed.Store(true)
+	return c.Conn.Close()
+}

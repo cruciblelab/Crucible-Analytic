@@ -960,3 +960,16 @@ konteyner yolu ilk kez yalnız okunmadı:
 - **Sihirbazın örnek adresi** konteynerde panelin kendisini gösteriyordu;
   yapıştıran kişinin uyarısı devri durduran bir hataya dönerdi. Artık
   panelin sayıları okuduğu adresi yazıyor.
+
+## Kapanırken sıradan kabul edilen bağlantı *(2026-12-23)*
+
+CI 471'de `TestAConnectionQueuedForASlotIsNotServedAfterTheDeadline` düştü.
+Kusur testte değil üründeydi, ve iki parçaydı: kapanış, süre dolunca önce
+bağlantıları kapatıp yer açıyor, sırada bekleyenlere sonra haber veriyordu;
+bekleyen de "bitti" ile "yer var"ı aynı anda bulursa Go'nun `select`'i
+rastgele birini seçiyordu. Sonuç: çıkmakta olan süreç bağlantıyı kabul
+edip ziyaret olarak yazıyor, sonra kesiyordu.
+
+Yük altında 1200 koşunun 8'inde üretildi, düzeltmeden sonra 1200'de sıfır.
+İki yarının da rastlantıya bağlı olmayan kendi testi var, ikisi de
+mutasyonla kırmızı.

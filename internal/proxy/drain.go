@@ -259,13 +259,19 @@ func drain(live *connSet, done <-chan struct{}, force context.CancelFunc,
 			r.idle, r.took = len(closedIdle), time.Since(start)
 			return r
 		case <-deadline.C:
-			for _, t := range live.snapshot() {
+			left := live.snapshot()
+			for _, t := range left {
 				if !closedIdle[t] {
 					r.cut++
 				}
+			}
+			// Before the closing: every close frees a limiter slot, and a
+			// connection still queued took it and was served, or at least
+			// recorded as a visit, by a process on its way out.
+			force()
+			for _, t := range left {
 				t.close()
 			}
-			force()
 			select {
 			case <-done:
 			case <-time.After(drainGrace):

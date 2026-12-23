@@ -213,6 +213,23 @@ func TestAdmit_Throttle_ContextCancelStopsWaiting(t *testing.T) {
 	}
 }
 
+// TestASlotFreedAfterTheWaitIsOverIsNotTaken. A shutting-down collector
+// cancels its queue and closes what it was serving, so a waiter can find
+// the cancellation and a free slot at once. It used to take the slot about
+// every other time that happened.
+func TestASlotFreedAfterTheWaitIsOverIsNotTaken(t *testing.T) {
+	cfg := Config{MaxConcurrentConnections: 1, Policy: PolicyThrottle, ThrottleQueueSize: 4}
+	l := New(cfg)
+	over, cancel := context.WithCancel(context.Background())
+	cancel()
+	if d, release := l.throttleWait(over, &cfg); d != DecisionReject || release != nil {
+		t.Errorf("a caller that had stopped waiting was given a slot (%v)", d)
+	}
+	if n := l.current.Load(); n != 0 {
+		t.Errorf("%d slots are held by nobody", n)
+	}
+}
+
 func TestAdmit_Throttle_ZeroQueueSizeAlwaysRejectsOverLimit(t *testing.T) {
 	l := New(Config{MaxConcurrentConnections: 1, Policy: PolicyThrottle, ThrottleQueueSize: 0})
 

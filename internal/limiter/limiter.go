@@ -242,7 +242,18 @@ func (l *Limiter) throttleWait(ctx context.Context, cfg *Config) (Decision, func
 		return DecisionReject, nil
 	}
 
-	if d, release := l.tryProceed(cfg, false); d == DecisionProceed {
+	// A slot found after the caller stopped waiting is given back. Asking
+	// ctx in the select below is not enough: when the tick and the
+	// cancellation are both there, select takes either.
+	try := func() (Decision, func()) {
+		d, release := l.tryProceed(cfg, false)
+		if d == DecisionProceed && ctx.Err() != nil {
+			release()
+			return DecisionReject, nil
+		}
+		return d, release
+	}
+	if d, release := try(); d == DecisionProceed {
 		return d, release
 	}
 
@@ -258,7 +269,7 @@ func (l *Limiter) throttleWait(ctx context.Context, cfg *Config) (Decision, func
 			// finishing under a different set is how a queued request
 			// gets rejected by a rule that did not exist when it
 			// started waiting.
-			if d, release := l.tryProceed(cfg, false); d == DecisionProceed {
+			if d, release := try(); d == DecisionProceed {
 				return d, release
 			}
 		}

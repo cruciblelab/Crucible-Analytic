@@ -205,6 +205,9 @@ fazlasını siliyor. Silinmiş kayıtlar geri gelmez.
   önce collector'ı durdurup `init`'i bekliyordu; `init` düşerse müşterinin
   sitesi kapalı kalırdı. Kesinti 1,7 saniyeden 0,4'e indi. Yeni sıra
   KURULUM §13.5'te: önce `docker compose run --rm init`, sonra `up -d`.
+- Kapanan collector, sınır dolu olduğu için sırada bekleyen bir bağlantıyı
+  son anda kabul edip ziyaret diye yazabiliyordu. Artık önce sırayı
+  bitiriyor, sonra bağlantıları kapatıyor.
 
 ### Sayılar
 
