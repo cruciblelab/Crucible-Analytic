@@ -350,8 +350,16 @@ func TestABusyTableIsWaitedForWhenThereIsNoQueue(t *testing.T) {
 		t.Fatal("the schema was applied while a reader held a table the schema alters")
 	}
 
-	time.AfterFunc(time.Second, func() { _ = reader.Rollback(ctx) })
-	if err := a.ApplyOwn(ctx); err != nil {
+	// Waited for before the test ends: a transaction is one goroutine's at
+	// a time, and the deferred rollback above is this one's.
+	finished := make(chan struct{})
+	time.AfterFunc(time.Second, func() {
+		defer close(finished)
+		_ = reader.Rollback(ctx)
+	})
+	err = a.ApplyOwn(ctx)
+	<-finished
+	if err != nil {
 		t.Fatalf("the reader finished and the schema was still not applied: %v", err)
 	}
 	if st, err := schemaver.Read(ctx, a.Pool); err != nil || !st.Matches() {
