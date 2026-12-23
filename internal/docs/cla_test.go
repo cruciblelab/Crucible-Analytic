@@ -55,6 +55,7 @@ var exemptAuthors = map[string]string{
 	// model a session ran on.
 	"Claude Opus 5":   aiAssistantReason,
 	"Claude Opus 5.5": aiAssistantReason,
+	"Claude Opus 5.6": aiAssistantReason,
 	"Claude Sonnet 5": aiAssistantReason,
 }
 

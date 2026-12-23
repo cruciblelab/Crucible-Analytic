@@ -28,6 +28,24 @@ eklemesi sıkıştırılmış hipertabloda ölçüldü: sekiz sıkıştırılmı
 kusurları tam olarak o kurulumlarda duruyor; **satır güvenliği düzeltmesi
 ise bütün kurulumları** ilgilendiriyor.
 
+### Go 1.26.12 ve güncel bağımlılıklar — biri collector'ı ilgilendiren yedi açık kapandı
+
+**Kuran kişinin yapması gereken:** bu sürüme geçmek. Şema değişmedi.
+Kaynaktan derliyorsanız Go **1.26.12** gerekiyor (`GOTOOLCHAIN=auto`
+kendisi indirir).
+
+- Aralık 2026'da Go 1.26.11'in standart kütüphanesine beş ilan geldi ve
+  `govulncheck` hepsine ürünün kodundan ulaşılabildiğini gösterdi. En
+  önemlisi GO-2026-7052: `httputil.ReverseProxy` çok sayıda "trailer"
+  taşıyan bir istekle aşırı işlemci harcıyor. Tam vekil kipindeki collector
+  müşterinin sitesinin önünde tam olarak bunu çalıştırıyor. Ötekiler:
+  GO-2026-7037, 7039, 7049, 7051.
+- Veritabanı sürücüsü pgx 5.9.2 → 5.13.0: iki yüksek önemde ilan
+  (GHSA-j38q-h3ph-jjpq, GHSA-95fj-3fxw-g62g) ve bozuk sunucu cevabında
+  çökme. Ürün ilk ikisinin istediği ayarları kullanmıyor.
+- `golang.org/x/crypto`, `sys`, `term`, `text` güncellendi. Ürünün çağırmadığı
+  modüllerde duran 20 ilan da gitti; tarama artık bütünüyle boş.
+
 ### Sihirbaz servislerin yüklediğini gösteriyor; devir site listesini bekliyor
 
 **Kuran kişinin yapması gereken:** şema yükseltmesi (yukarıda). Servisler

@@ -119,14 +119,14 @@ jobs:
       # nightly.yml runs @latest precisely to find out when that is worth
       # doing.
       # -no-fail rather than `|| true`: gosec exits non-zero whenever it
-      # finds anything, and it always finds the 21 baselined items, so its
+      # finds anything, and it always finds the baselined items, so its
       # own exit status carries no information here. sastdiff is the
       # verdict. The flag says that on purpose - a shell `|| true` would
       # swallow a real failure (a scan that crashed, a bad flag) just as
       # quietly as the expected one.
       - name: gosec against the baseline
         run: |
-          go install github.com/securego/gosec/v2/cmd/gosec@v2.29.0
+          go install github.com/securego/gosec/v2/cmd/gosec@v2.31.0
           "$(go env GOPATH)/bin/gosec" -fmt=json -quiet -no-fail -severity=medium -out=gosec.json ./...
           go run ./internal/sast/cmd/sastdiff -report gosec.json
 

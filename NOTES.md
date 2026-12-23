@@ -26099,3 +26099,30 @@ kurulumda işletmeciye veriyor, ama işletmeci giremiyor. Seçenekler PLAN
   Sihirbaza girmeye çalışmak, iki müşterili kurulumda işletmecinin hiç
   giremediğini gösterdi.
 
+## Gecelik, dördüncü kırmızı: beş yeni ilan ve eskiyen iki istisna (2026-12-23)
+
+`main` 16 Kasım'dan beri `6d29ad1`'de. #96–#114 yeşil. Sonra üç ayrı sebep,
+her koşunun düşen işi ayrı okundu:
+
+| gecelik | düşen iş | sebep |
+|---|---|---|
+| #115–#117 (5–7 Ara) | the fetched datasets | dış kaynak; #118'de kendiliğinden yeşil |
+| #121–#132 (11 Ara'dan beri) | govulncheck | `go1.26.11`'e beş ilan: GO-2026-7037, 7039, 7049, 7051, 7052; düzeltme 1.26.12 |
+| #132 (22 Ara) | gosec @latest | v2.31.0 iki G710 bulgusunu artık üretmiyor; taban çizgisindeki iki satır eskidi |
+
+GO-2026-7052 `net/http/httputil`'de: `ReverseProxy` çok "trailer"lı bir
+istekle aşırı işlemci harcıyor. `internal/fullproxy` müşterinin sitesinin
+önünde onu çalıştırıyor, yani bu ilan "bir yerde çağrılıyor" sınıfında
+değil, ürünün ana yolunda.
+
+- `go.mod`, Dockerfile: 1.26.12. Yerelde önce 5, sonra 0.
+- pgx 5.9.2 → 5.13.0, `x/crypto` 0.37 → 0.62, `x/sys`, `x/term`, `x/text`,
+  `pgxstore`. Beş ilan yalnız araç zincirini ister; ötekiler yaş için
+  yapıldı: `x/crypto` yirmi aylıktı (Nisan 2025) ve ürünün çağırmadığı 20 ilanın çoğunu taşıyordu.
+  `pgxstore`'un iki sürümü arasında kaynak farkı yok (`diff -r` boş).
+- gosec sabiti v2.29.0 → v2.31.0 (kapı ve CI), iki eskimiş istisna silindi.
+  Sabit yükseltilmeden yalnız satırlar silinseydi CI'ın eski gosec'i aynı iki
+  yeri "yeni bulgu" diye bildirirdi.
+- CI ve README'deki "21 baselined items" sayısı yanlıştı (57 idi, şimdi 55);
+  sayı kaldırıldı.
+

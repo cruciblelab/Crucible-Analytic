@@ -983,7 +983,7 @@ a request would mean collecting more, not less.
 
 ## Running locally
 
-Requires Go 1.26.11+ — the version in `go.mod`, a patch release on
+Requires Go 1.26.12+ — the version in `go.mod`, a patch release on
 purpose: govulncheck finds reachable standard-library vulnerabilities in
 every earlier one it has been run against. An older toolchain does
 not fail at some later feature; it refuses the module outright.
@@ -2205,7 +2205,7 @@ CA_SUPERUSER_DSN=postgres://postgres:postgres@localhost:5432/postgres \
 
 # Static analysis, against the committed baseline of triaged findings.
 # This is what CI gates on; `gosec` alone always exits non-zero, because
-# the repository always has its 21 baselined items.
+# the repository always has its baselined items.
 gosec -fmt=json -quiet -no-fail -severity=medium -out=gosec.json ./...
 go run ./internal/sast/cmd/sastdiff -report gosec.json
 ```
@@ -2242,7 +2242,7 @@ To add a finding after triaging it, append an entry with its fingerprint
 `sastdiff -init` writes every reason empty and the test suite refuses it
 until a person fills them in.
 
-The pinned version in CI (`v2.29.0`) is deliberate: an unpinned scanner
+The pinned version in CI (`v2.31.0`) is deliberate: an unpinned scanner
 rewrites what the baseline means underneath a gate. `nightly.yml` runs
 `@latest` against the same baseline to report when a newer gosec sees
 something the pinned one does not — a decision for a person, not a

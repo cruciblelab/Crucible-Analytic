@@ -290,28 +290,12 @@
       "snippet": "http.Redirect(w, r, s.safeNext(next), http.StatusSeeOther)"
     },
     {
-      "fingerprint": "350d5279b7410b58d11468f1",
-      "rule": "G710",
-      "file": "internal/panel/web/auth.go",
-      "severity": "MEDIUM",
-      "reason": "The redirect target is the SecondFactorPath constant; next is only a query parameter, already rawNext-sanitised where it was read (auth.go:112/267/286) and QueryEscape'd by withNext.",
-      "snippet": "http.Redirect(w, r, withNext(SecondFactorPath, next), http.StatusSeeOther)"
-    },
-    {
       "fingerprint": "798c1599668a9329270b6212",
       "rule": "G710",
       "file": "internal/panel/web/auth.go",
       "severity": "MEDIUM",
       "reason": "The redirect target is s.safeNext's return, which sanitises the raw next it is handed in the same call. Written without saying 'the entry above': -accept reorders this file, and a reason that points at a neighbour stops being true the first time it does.",
       "snippet": "http.Redirect(w, r, s.safeNext(r.URL.Query().Get(\"next\")), http.StatusSeeOther)"
-    },
-    {
-      "fingerprint": "f1393b798a3aaa96ff378e19",
-      "rule": "G710",
-      "file": "internal/panel/web/chrome.go",
-      "severity": "MEDIUM",
-      "reason": "Target is the LoginPath constant. Only the path of the current URL is carried, never the query string - deliberately, since that is where a reset token or a search term would be.",
-      "snippet": "http.Redirect(w, r, withNext(LoginPath, s.rawNext(r.URL.Path)), http.StatusSeeOther)"
     },
     {
       "fingerprint": "3a99227774afb58073502e69",

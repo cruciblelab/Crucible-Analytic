@@ -68,7 +68,7 @@ unset CA_GATE_LOG
 # workflow gives: an unpinned analyser moves the baseline under a gate
 # without anybody choosing to. release/gate_test.go checks these against
 # .github/workflows/ci.yml so the two cannot drift.
-GOSEC_VERSION="v2.29.0"
+GOSEC_VERSION="v2.31.0"
 DEADCODE_VERSION="v0.49.0"
 
 # --all without a superuser connection is refused, before any step runs.
