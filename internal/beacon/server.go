@@ -445,7 +445,11 @@ func (s *Server) handlePreflight(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleEvent(w http.ResponseWriter, r *http.Request) {
 	s.setCORS(w, r)
 
-	if !s.admit(w, r) {
+	release, ok := s.admit(w, r)
+	if release != nil {
+		defer release()
+	}
+	if !ok {
 		return
 	}
 
@@ -581,19 +585,19 @@ func (s *Server) handleEvent(w http.ResponseWriter, r *http.Request) {
 
 // admit applies the limiter, translating its decisions into what they
 // mean for an endpoint with no backend to protect.
-func (s *Server) admit(w http.ResponseWriter, r *http.Request) bool {
+//
+// release gives the request's place back and is the caller's to call once
+// the request is answered; nil when it never took one.
+func (s *Server) admit(w http.ResponseWriter, r *http.Request) (release func(), ok bool) {
 	if s.Limiter == nil {
-		return true
+		return nil, true
 	}
 
 	decision, release := s.Limiter.Admit(r.Context())
-	if release != nil {
-		defer release()
-	}
 
 	switch decision {
 	case limiter.DecisionProceed:
-		return true
+		return release, true
 	case limiter.DecisionDegrade:
 		// fail_open means "never be the reason the site breaks" for the
 		// collector, which sits in front of one. The beacon sits in
@@ -602,14 +606,14 @@ func (s *Server) admit(w http.ResponseWriter, r *http.Request) bool {
 		// client is told nothing that would make it retry.
 		s.dropped.Add(1)
 		w.WriteHeader(http.StatusNoContent)
-		return false
+		return release, false
 	default:
 		s.rejected[rejectOverCapacity].Add(1)
 		// Retry-After keeps a well-behaved client from hot-looping;
 		// the snippet does not retry at all.
 		w.Header().Set("Retry-After", "60")
 		writeError(w, http.StatusTooManyRequests, "over capacity")
-		return false
+		return release, false
 	}
 }
 
