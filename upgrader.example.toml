@@ -163,7 +163,7 @@ schema_admin_dsn = "postgres://schema_admin:change-me@localhost:5432/analytics"
 #
 #     devpass -recipient
 #
-# Aynı parolayı kullanın: `[developer] password_hash` ile bu satır aynı
+# Aynı parolayı kullanın: `[developer_gate] password_hash` ile bu satır aynı
 # parolanın iki ayrı türevidir ve birbirlerinden üretilemezler.
 #
 # **Bu satır açık anahtardır.** Sırlar yedeğini kapatmaya yarar, açmaya

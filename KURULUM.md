@@ -637,13 +637,13 @@ git clone https://github.com/cruciblelab/crucible-analytic.git
 cd crucible-analytic
 
 VERSION=$(git describe --tags --always)
-for b in collector beacon analytics-api panel devpass; do
+for b in collector beacon analytics-api panel devpass upgrader releasesign; do
   go build -ldflags "-X main.version=$VERSION" -o "bin/$b" "./cmd/$b"
 done
 ```
 
-**Sürüm damgası beş binary'de de çalışıyor** *(G2'de kapandı)*. Her biri
-`-version` ile cevap veriyor — destek "hangi yapıdasınız" diye
+**Sürüm damgası hepsinde çalışıyor.** Her biri `-version` ile cevap
+veriyor — destek "hangi yapıdasınız" diye
 sorduğunda okunacak satır bu:
 
 ```bash
@@ -717,18 +717,34 @@ bloğun hem belgede hem betikte durması, ayrışmaya davettir — ve ayrışma
 hep aynı yönde olur: betik koştuğu için düzeltilir, belge bir sonraki
 işletmeciye başka bir şey vermesini söylemeye devam eder.
 
-Elle yapmak isterseniz betiğin yaptığı sıra şudur:
+Şemayı ve yetkileri elle uygulamak isterseniz betiğin yaptığı sıra
+şudur. Veritabanı, `timescaledb` uzantısı ve beş rol (`collector`,
+`beacon_writer`, `analytics_reader`, `panel_user`, `schema_admin`) var
+olmalı. On iki dosyanın hepsi gerekir, `asn_lookup` kapalı olsa da:
+yetkiler o tabloların da adını anıyor.
 
 ```bash
 DSN="postgres://postgres@localhost:5432/analytics"   # SUPERUSER olarak
 
-psql "$DSN" -f internal/panel/schema.sql
-psql "$DSN" -f internal/storage/schema.sql
-psql "$DSN" -f internal/beacon/schema.sql
-psql "$DSN" -f internal/asnlookup/schema.sql   # yalnız asn_lookup açıksa
+for f in panel storage beacon asnlookup heartbeat retention \
+         logsink upgrade rangerefresh relupdate backup schemaver; do
+  psql "$DSN" -v ON_ERROR_STOP=1 -f "internal/$f/schema.sql" || exit 1
+done
 
-psql "$DSN" -f release/sql/grants.sql
-psql "$DSN" -f release/sql/verify.sql          # her satır t olmalı
+# Şemanın sürümü. Yazılmazsa servisler hangi şemayla karşı karşıya
+# olduklarını bilemez ve Sağlık sayfası bunu sorun olarak gösterir.
+read -r surum iz <<< "$(./bin/panel -schema-version)"
+psql "$DSN" -v ON_ERROR_STOP=1 -v surum="$surum" -v iz="$iz" <<'SQL'
+INSERT INTO schema_version (id, version, fingerprint, applied_by)
+VALUES (1, :surum, :'iz', 'elle')
+ON CONFLICT (id) DO UPDATE SET version = EXCLUDED.version,
+  fingerprint = EXCLUDED.fingerprint, applied_at = now(),
+  applied_by = EXCLUDED.applied_by;
+SQL
+
+psql "$DSN" -v ON_ERROR_STOP=1 -f release/sql/grants.sql
+psql "$DSN" -v ON_ERROR_STOP=1 -v dbname=analytics -f release/sql/harden.sql
+psql "$DSN" -v ON_ERROR_STOP=1 -f release/sql/verify.sql   # her satır t olmalı
 ```
 
 **Şemaları superuser olarak uygulayın — servis rollerinden biriyle
@@ -1481,7 +1497,7 @@ cp -p /etc/crucible-analytic/collector.toml /etc/crucible-analytic/collector-mag
 ```
 
 Yeni dosyada dört satırı değiştirin, gerisi aynı kalsın — `ip_hash_key`
-dahil:
+ve `[retention] days` dahil (iki collector aynı tabloya yazar):
 
 - `site_id = "magaza"`
 - `[network] listen_addr`: ilk collector'ınkinden ayrı bir adres
@@ -1611,7 +1627,7 @@ Bağlantı sizi sekiz adımlı sihirbaza götürür:
 | 3 | Siteler | Beacon'ın kabul edeceği site kimlikleri — **yazar**; beacon'ın şu an hangilerini, nereden (panel/`beacon.toml`) kabul ettiğini de söyler |
 | 4 | Müşteri ne görecek | Panoda hangi blokların görüneceği — **yazar**, aşağıya bakın |
 | 5 | Yapılandırma dosyaları | Servislerin **yüklediği** değerleri gösterir (her servis kendisi bildirir), değiştiremez |
-| 6 | Saklama süreleri | Saklama sürelerini yazar — **geliştirici şifresini her seferinde sorar** |
+| 6 | Saklama süreleri | **Günlük kayıtlarının** saklama süresini yazar — **geliştirici şifresini her seferinde sorar**. Ziyaret kayıtlarınınki dosyada (§12) |
 | 7 | Kontrol | Kontrolleri düğmeye basınca **gerçekten çalıştırır** |
 | 8 | Devir teslim | §9.4 |
 
@@ -2079,15 +2095,28 @@ tarafından ne kadar tutulacağını belirler.
 Eskiden geliştirici parolası arkasında paneldeydi. O güçlü bir kilit —
 ama müşterinin hâlâ içinde durduğu bir odanın kapısındaydı: değer HTTP
 üzerinden görünüyor, HTTP üzerinden değişiyordu ve sızmış tek bir parola
-onu başkasının kararı yapmaya yetiyordu. Artık her iki servisin de
-`[retention]` bölümünde:
+onu başkasının kararı yapmaya yetiyordu. Artık iki servisin kendi
+dosyasında, `[retention]` bölümünde: `collector.toml` trafik kayıtlarını,
+`beacon.toml` ziyaret kayıtlarını yönetir, ve biri öbürünün dosyasını
+okumaz. Parola sorulmaz; değiştirmek sunucudaki dosyayı düzenlemek ve
+servisi yeniden başlatmaktır.
 
 ```toml
 [retention]
 days = 90                          # varsayılan; 1..730 arası
-per_site = { "musteri-a" = 30 }    # daha azını isteyen tek müşteri
+per_site = { "musteri-a" = 30 }    # yalnız beacon.toml: daha azını isteyen müşteri
 interval_hours = 1
 ```
+
+**Kısaltmak geçmişi siler, ve hemen siler.** Servis yeni süreyi
+başlarken uygular; sınırın dışında kalan bölümler birkaç saniye sonra
+gider (ölçüldü: 90'dan 30'a inince 60 günlük kayıt beş saniyede
+silinmişti) ve yalnız yedekten döner. Uzatmak silinmiş olanı geri
+getirmez.
+
+**Aynı makinedeki collector'ların `days` değeri aynı olmalı.** Hepsi aynı
+tabloya yazar ve tablonun tek bir süresi vardır: farklı yazarsanız kısa
+olan, öbür sitenin kayıtlarını da siler.
 
 **Tavan 730 gün** (2 yıl), eskiden 3650'di. Sebep: on yıl "sakla" ile
 "sonsuza kadar sakla" arasındaki farkın kaybolduğu nokta olarak
@@ -3346,8 +3375,7 @@ bozulursa hangi adımın bozduğunu bilirsiniz.
 
 **`asn_lookup`'ı ilk günden açmayın.** Kapalıyken veri kümesi hiç
 indirilmez ve o tablolara dokunulmaz. Coğrafya gerçekten gerektiğinde
-açın; açtığınızda `internal/asnlookup/schema.sql`'i uygulamayı
-unutmayın.
+açın; tabloları kurulumla zaten geldi.
 
 **Beacon'da `asn_lookup`'ı, collector aynı makinedeyse hiç açmayın.**
 Collector zaten her IP için ülke/ASN çözüyor; beacon'da açmak aynı
@@ -3358,10 +3386,10 @@ mertebesinde) ve karşılığında hiçbir şey vermez.
 `full`'e geçmek iki koşul ister: geliştirici şifresi **ve** anahtarın
 önceden config'de olması.
 
-**Saklama süresini müşteriyle konuşun.** Varsayılan 90 gün.
-Değiştirmek geliştirici şifresi ister, ve **geçmişe dönük değildir** —
-süreyi kısaltmak o ana kadar toplanmış veriyi silmez, yeni politika
-uygulanana kadar bekler.
+**Saklama süresini müşteriyle konuşun.** Varsayılan 90 gün. Panelde
+yok, iki dosyada: `collector.toml` ve `beacon.toml`, `[retention] days`
+(§12). **Kısaltmak o ana kadar toplanmış veriyi de siler** ve geri
+dönüşü yoktur; uzatmak silinmiş olanı geri getirmez.
 
 **`govulncheck`'i her yükseltmede çalıştırın.**
 

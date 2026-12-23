@@ -2,11 +2,11 @@
 // into a config file.
 //
 // The settings that carry legal weight - whether IP addresses are stored
-// whole, how long visit records are kept, which campaign parameters
+// whole, how long log records are kept, which campaign parameters
 // reach the disk - require a password on every change. That password
 // lives in the config file, and only ever as an argon2id hash:
 //
-//	[developer]
+//	[developer_gate]
 //	password_hash = "$argon2id$v=19$m=19456,t=2,p=1$..."
 //
 // This exists because there has to be a way to produce that line, and
@@ -146,9 +146,9 @@ func main() {
 	fmt.Println(hash)
 
 	fmt.Fprintln(os.Stderr)
-	fmt.Fprintln(os.Stderr, "Yapılandırma dosyasına ekleyin:")
+	fmt.Fprintln(os.Stderr, "Panelin yapılandırma dosyasına (panel.toml) ekleyin:")
 	fmt.Fprintln(os.Stderr)
-	fmt.Fprintln(os.Stderr, "  [developer]")
+	fmt.Fprintln(os.Stderr, "  [developer_gate]")
 	fmt.Fprintf(os.Stderr, "  password_hash = %q\n", hash)
 	fmt.Fprintln(os.Stderr)
 	fmt.Fprintln(os.Stderr, "Şifrenin kendisini hiçbir yere yazmayın: yalnız yukarıdaki hash saklanır.")

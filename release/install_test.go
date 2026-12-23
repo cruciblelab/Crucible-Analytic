@@ -27,6 +27,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/cruciblelab/crucible-analytic/internal/backup"
+	"github.com/cruciblelab/crucible-analytic/internal/schemaver"
 	"github.com/cruciblelab/crucible-analytic/internal/sealed"
 )
 
@@ -514,6 +515,56 @@ func TestInstallingAgainDoesNotHoldUpTheVisitors(t *testing.T) {
 	}
 	if !strings.Contains(r.out, "a table is busy") {
 		t.Errorf("the install waited and did not say so:\n%s", r.out)
+	}
+}
+
+// TestTheDatabaseCanBeSetUpByHand runs the guide's own commands for the
+// person who does not want install.sh to touch the database, and asks
+// what the services ask: is this the schema this build carries, and is
+// every line of the privilege matrix true.
+func TestTheDatabaseCanBeSetUpByHand(t *testing.T) {
+	const db = "ca_install_by_hand"
+	scratchDatabase(t, db)
+	demoteServiceSuperusers(t)
+	ctx := context.Background()
+	dsn := dsnFor(superuserDSN(t), db)
+	pool, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	if _, err := pool.Exec(ctx, `CREATE EXTENSION IF NOT EXISTS timescaledb;
+		GRANT CONNECT ON DATABASE `+db+` TO collector, beacon_writer, analytics_reader, panel_user, schema_admin;
+		GRANT USAGE ON SCHEMA public TO collector, beacon_writer, analytics_reader, panel_user, schema_admin;
+		GRANT CREATE ON SCHEMA public TO schema_admin`); err != nil {
+		t.Fatal(err)
+	}
+
+	_, block, found := strings.Cut(readFileAt(t, filepath.Join(repoRoot(t), "KURULUM.md")),
+		"Şemayı ve yetkileri elle uygulamak isterseniz")
+	_, block, _ = strings.Cut(block, "```bash\n")
+	block, _, closed := strings.Cut(block, "```")
+	if !found || !closed {
+		t.Fatal("KURULUM.md no longer has the block this test runs")
+	}
+	const theirs = `DSN="postgres://postgres@localhost:5432/analytics"`
+	if !strings.Contains(block, theirs) || !strings.Contains(block, "dbname=analytics") {
+		t.Fatalf("the block does not set %s", theirs)
+	}
+	block = strings.NewReplacer(theirs, `DSN="`+dsn+`"`, "dbname=analytics", "dbname="+db,
+		"./bin/panel", "go run ./cmd/panel").Replace(block)
+	cmd := exec.Command("bash", "-euo", "pipefail", "-c", block)
+	cmd.Dir = repoRoot(t)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if wrong := regexp.MustCompile(`(?m)^.*\| f\s*$`).FindAllString(string(out), -1); len(wrong) > 0 {
+		t.Errorf("the privilege matrix is wrong: %v", wrong)
+	}
+	state, err := schemaver.Read(ctx, pool)
+	if err != nil || !state.Matches() {
+		t.Errorf("the services would refuse this database: %+v (%v)", state, err)
 	}
 }
 

@@ -1,5 +1,5 @@
-# Copy this file to config.toml (or point --config at it directly) and
-# fill in the values marked required below. Any field left out entirely
+# Copy this file to /etc/crucible-analytic/collector.toml (install.sh does
+# that) and fill in the values marked required below. Any field left out entirely
 # keeps its default - see internal/config/config.go's defaults().
 
 # Required. Which site this collector instance is fronting. Stamped onto
@@ -56,7 +56,7 @@ flush_interval_seconds = 10
 # To copy what is already here into the panel, once:
 #
 #     panel -config panel.toml -migrate-settings collector \
-#           -migrate-from /etc/crucible-analytic/config.toml
+#           -migrate-from /etc/crucible-analytic/collector.toml
 #
 # It never overwrites a value somebody has already set in the panel, it
 # reports what it skipped, and every value it moves is recorded in the
@@ -181,7 +181,7 @@ known_bot_asns = []      # e.g. [16509] (AWS) - example only, not a recommendati
 # without explanation.
 #
 # Changing this from the panel requires the developer password - see the
-# [developer] section in the panel's config and cmd/devpass. The panel's
+# [developer_gate] section in the panel's config and cmd/devpass. The panel's
 # value takes effect within one [settings] interval, with no restart, and
 # the value below is the fallback for a deployment whose settings table
 # is unreachable or ungranted.
@@ -197,14 +197,18 @@ known_bot_asns = []      # e.g. [16509] (AWS) - example only, not a recommendati
 # ---------------------------------------------------------------------
 # How long traffic_snapshots is kept.
 #
-# Still read from this file. The collector gained a live-settings reader
-# in A5.1, but retention is not wired through it yet (A5.2) - so
-# beacon_events already follows the panel and traffic_snapshots does not.
-# A remaining gap rather than a design, and named as one.
+# Read from this file and nowhere else: the panel has no such setting, and
+# no password is asked. The beacon keeps beacon_events by its own file's
+# [retention], so both files are edited to change how long visits are kept.
+#
+# Shortening it deletes: what is already older than the new figure is gone
+# seconds after the restart, and does not come back.
+#
+# Every collector writing to one database needs the same figure. They
+# share the table, and the shorter one deletes the other site's rows too.
 [retention]
-# 90 days, matching the panel's default and the read API's maximum range.
-# Out of range is treated as unset, not clamped: a config saying 20000
-# should be visible as a mistake.
+# 90 days, the read API's maximum range. Outside 1..730 the collector
+# refuses to start rather than guess what was meant.
 # days = 90
 #
 # How often the policy is re-applied. Hourly is plenty - installing it is
@@ -240,7 +244,7 @@ known_bot_asns = []      # e.g. [16509] (AWS) - example only, not a recommendati
 # belirsizliği depoyu klonlayan herkese devretmek olurdu. Onun yerine
 # kurulum veriyi kendi makinesine, kaynağın kendi şartlarıyla indirir:
 #
-#     collector -config config.toml -update-bot-data
+#     collector -config /etc/crucible-analytic/collector.toml -update-bot-data
 #
 # Ne zaman çalıştıracağınız size kalmış — cron, elle, ya da başka bir
 # yerden. Bu yazılımın işi değil.
@@ -249,8 +253,9 @@ known_bot_asns = []      # e.g. [16509] (AWS) - example only, not a recommendati
 # diğer bütün sinyaller çalışmaya devam eder, ve collector açılışta bunu
 # söyler. Sessizce eksilen bir şey yok.
 #
-# Örnek cron satırı (haftada bir, pazartesi 04:00):
-#     0 4 * * 1 /usr/local/bin/collector -config /etc/crucible-analytic/config.toml -update-bot-data
+# Örnek cron satırı, /etc/cron.d/crucible-bot-data için (haftada bir,
+# pazartesi 04:00, collector'ın hesabıyla):
+#     0 4 * * 1 crucible /opt/crucible-analytic/bin/collector -config /etc/crucible-analytic/collector.toml -update-bot-data
 # ---------------------------------------------------------------------
 # How often the settings the panel owns are re-read.
 #

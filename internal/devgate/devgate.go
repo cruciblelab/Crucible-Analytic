@@ -102,7 +102,7 @@ const (
 	maxQueued = 4
 )
 
-// Config is the [developer] section of a service's config file.
+// Config is the [developer_gate] section of a service's config file.
 type Config struct {
 	// PasswordHash is the argon2id PHC string, as produced by
 	// cmd/devpass. Empty means no developer password is configured,

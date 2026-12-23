@@ -324,10 +324,20 @@ enabled = false
 # Until this existed nothing deleted a visit record, and both hypertables
 # grew forever - on a machine that also serves the site, where the first
 # symptom of a full disk is the collector failing to write.
+#
+# Read from this file and nowhere else: the panel has no such setting, and
+# no password is asked. The collector keeps traffic_snapshots by its own
+# file's [retention].
+#
+# Shortening it deletes: what is already older than the new figure is gone
+# seconds after the restart, and does not come back.
 [retention]
-# The fallback when the panel has no figure stored. 90 days matches the
-# panel's default and the read API's maximum range.
+# 90 days, the read API's maximum range. Outside 1..730 the beacon refuses
+# to start rather than guess what was meant.
 # days = 90
+#
+# One site that asked for less than the rest:
+# per_site = { "example-site" = 30 }
 #
 # How often the policy is re-applied. Hourly by default, deliberately
 # slower than the settings tick: applying is idempotent, but a site

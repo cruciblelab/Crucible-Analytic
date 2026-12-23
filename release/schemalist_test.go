@@ -142,6 +142,38 @@ func TestEverySchemaIsShippedAppliedAndTested(t *testing.T) {
 	}
 }
 
+// TestTheGuidesListsAreTheScripts: a machine set up by hand from KURULUM
+// gets the programs the package carries and the schema the installer
+// applies, in the installer's order.
+//
+// The guide built five of seven programs - no upgrader, so no backup and
+// no schema upgrade - and applied four of twelve schema files, after which
+// neither grants.sql nor verify.sql could finish.
+func TestTheGuidesListsAreTheScripts(t *testing.T) {
+	root := repoRootFromWD(t)
+	guide := readFile(t, root, "KURULUM.md")
+	words := func(where, text, loop string) string {
+		m := regexp.MustCompile(loop).FindAllStringSubmatch(text, -1)
+		if len(m) != 1 {
+			t.Fatalf("%s: %d matches of %s, want one", where, len(m), loop)
+		}
+		return strings.Join(strings.Fields(strings.ReplaceAll(m[0][1], "\\", " ")), " ")
+	}
+
+	const programs = `(?m)^for b in ([^;]+); do$`
+	if want, got := words("release/build.sh", readFile(t, root, "release/build.sh"), programs),
+		words("KURULUM.md", guide, programs); got != want {
+		t.Errorf("KURULUM.md builds %q and the package carries %q", got, want)
+	}
+
+	script := words("release/install.sh", readFile(t, root, "release/install.sh"),
+		`(?s)for f in (internal/panel/schema\.sql[^;]+); do`)
+	want := strings.ReplaceAll(strings.ReplaceAll(script, "internal/", ""), "/schema.sql", "")
+	if got := words("KURULUM.md", guide, `(?s)for f in (panel storage[^;]+); do`); got != want {
+		t.Errorf("KURULUM.md applies the schemas %q and install.sh %q", got, want)
+	}
+}
+
 // numberedName reads the destination build.sh copies a schema to.
 //
 // Parsed out of the script rather than derived from a convention: the
