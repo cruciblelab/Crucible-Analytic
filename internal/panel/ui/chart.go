@@ -408,7 +408,7 @@ func bucketStarts(from, to time.Time, step time.Duration) []time.Time {
 
 	if step >= day {
 		days := int(step / day)
-		for t := from; t.Before(to); t = t.AddDate(0, 0, days) {
+		for t := from; t.Before(to); t = DayStart(t, days) {
 			if !add(t) {
 				return nil
 			}
@@ -431,10 +431,16 @@ func bucketStarts(from, to time.Time, step time.Duration) []time.Time {
 		return out
 	}
 
-	for d := from; d.Before(to); d = d.AddDate(0, 0, 1) {
+	// From first, then every mark after it. The marks are counted from
+	// each day's 00:00 rather than from the hour From shows: a range that
+	// begins on a day without a midnight begins at 01:00, and marks taken
+	// from there were 01, 07, 13 and 19 on every day after it, against
+	// buckets cut at 00, 06, 12 and 18.
+	add(from)
+	for d := from; d.Before(to); d = DayStart(d, 1) {
 		year, month, dayOfMonth := d.Date()
-		for h := d.Hour(); h < 24; h += hours {
-			t := time.Date(year, month, dayOfMonth, h, 0, 0, 0, d.Location())
+		for h := 0; h < 24; h += hours {
+			t := wallClock(year, month, dayOfMonth, h, d.Location())
 			if t.Before(from) {
 				continue
 			}

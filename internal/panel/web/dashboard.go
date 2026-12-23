@@ -309,9 +309,10 @@ type rangeChoice struct {
 
 // rangeDays are the periods offered.
 //
-// Whole days only, and short ones: the API caps a range at ninety days
-// and the honest reason to keep the list short is that a picker with
-// eleven options is a picker nobody reads. Ninety is the last entry
+// Whole days only, and short ones: the API caps a range at ninety local
+// days (TestEveryOfferedRangeIsAnsweredInEveryZoneAllYear holds the two
+// together) and the honest reason to keep the list short is that a picker
+// with eleven options is a picker nobody reads. Ninety is the last entry
 // because it matches the default retention period - offering a range
 // longer than the data is kept would produce a page that quietly starts
 // midway.
@@ -682,15 +683,14 @@ func (s *Server) rangeFrom(r *http.Request) int {
 // every session running at 14:37 on that day, in both the period being
 // shown and the one before it - so neighbouring periods cannot be added
 // up and neither matches what the customer means by "yesterday".
+//
+// The boundaries come from ui.DayStart, not from a midnight: one day a
+// year has none in several zones.
 func wholeDays(now time.Time, days int) (from, to time.Time) {
-	loc := now.Location()
-	startOfToday := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc)
 	// The end of today rather than this instant: a person looking at
 	// "today" wants today, and the API has nothing to report for the
 	// hours that have not happened yet.
-	to = startOfToday.AddDate(0, 0, 1)
-	from = startOfToday.AddDate(0, 0, -(days - 1))
-	return from, to
+	return ui.DayStart(now, -(days - 1)), ui.DayStart(now, 1)
 }
 
 // siteName is what the customer calls this site, falling back to its id.

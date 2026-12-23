@@ -28,7 +28,14 @@ const DefaultInterval = "1 hour"
 
 // maxRange caps how long a queried time range may be, so a single request
 // can't scan the entire retained history.
-const maxRange = 90 * 24 * time.Hour
+//
+// Ninety days, and one more day of room. A caller that asks for ninety
+// days of its own calendar asks for 2161 hours when they hold an autumn
+// clock change (2162 in Troll), and 90 * 24 refused the panel's longest
+// range for about three months a year in every zone that has one. A whole
+// day rather than the largest change known today: it costs one more day
+// of rows, and no change a zone can make is longer.
+const maxRange = 91 * 24 * time.Hour
 
 // defaultRange is the window used when a request specifies neither end.
 const defaultRange = 24 * time.Hour
