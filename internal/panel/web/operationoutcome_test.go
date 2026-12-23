@@ -59,6 +59,7 @@ var panelErrors = map[string]struct {
 	"ErrNoMailAccount":         {panel.ErrNoMailAccount, false, "mail settings"},
 	"ErrTooManyInvites":        {panel.ErrTooManyInvites, false, "members page"},
 	"ErrInviteInvalid":         {panel.ErrInviteInvalid, false, "accepting an invitation"},
+	"ErrInviteNeedsAccount":    {panel.ErrInviteNeedsAccount, false, "accepting an invitation"},
 	"ErrOwnershipCannotExpire": {panel.ErrOwnershipCannotExpire, false, "members page"},
 	"ErrLastOwner":             {panel.ErrLastOwner, false, "members page"},
 	"ErrNotPermitted":          {panel.ErrNotPermitted, false, "members page"},

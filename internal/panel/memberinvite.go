@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -264,56 +265,119 @@ func (s *Store) LookupMemberInvite(ctx context.Context, token string) (MemberInv
 	return invite, nil
 }
 
-// Redemption is what accepting an invitation produced.
+// ErrInviteNeedsAccount is returned when an invitation to an address that
+// already has an account is accepted by anybody but that account.
 //
-// Created is the fact the page needs and the store is the only thing
-// that knows: an invitation to an address that has since acquired an
-// account grants the membership and leaves the existing password alone.
-// Without this the page would either claim to have set a password it did
-// not set, or ask for one it did not need.
+// Not folded into ErrInviteInvalid: the link is good and the person is
+// one sign-in away from using it, which the page says.
+var ErrInviteNeedsAccount = errors.New("panel: that address has an account; sign in with it to accept")
+
+// Redemption is what accepting an invitation produced.
 type Redemption struct {
-	User    User
-	Invite  MemberInvite
-	Created bool
+	User   User
+	Invite MemberInvite
+	// Codes are the new account's recovery codes, in the clear and for the
+	// only time they exist that way. Empty when an account that already
+	// existed accepted: it has its own.
+	Codes []string
 }
 
-// RedeemMemberInvite turns an invitation into an account and a
-// membership, in one transaction.
+// RedeemMemberInvite turns an invitation into an account and a membership,
+// in one transaction.
+//
+// Only for an address without an account. One that has an account accepts
+// through AcceptMemberInvite, signed in: this link is printed on the
+// inviter's screen, so holding it proves nothing about the address. It
+// used to grant the existing account the membership either way, and the
+// members page used to skip the invitation altogether - so whoever had
+// opened an account under somebody else's address was handed every site
+// that person was later invited to (measured, PLAN §X2).
+//
+// The recovery codes are minted here for the reason RedeemOwnerClaim
+// gives: an account that starts without them has no way back in, and
+// nobody notices until the day it matters.
+func (s *Store) RedeemMemberInvite(ctx context.Context, token, displayName, passwordHash string,
+	from netip.Addr) (Redemption, error) {
+
+	if passwordHash == "" {
+		return Redemption{}, ErrInviteInvalid
+	}
+	codes, err := newRecoveryCodes()
+	if err != nil {
+		return Redemption{}, err
+	}
+	got, err := s.redeemInvite(ctx, token, from, func(tx pgx.Tx, invite MemberInvite) (User, error) {
+		// scanUser turns "no rows" into ErrNotFound, so that is what is
+		// asked for here. Reading pgx.ErrNoRows instead would never match.
+		_, err := scanUser(tx.QueryRow(ctx,
+			`SELECT `+userColumns+` FROM panel_users WHERE email = $1`, invite.Email))
+		if err == nil {
+			return User{}, ErrInviteNeedsAccount
+		}
+		if !errors.Is(err, ErrNotFound) {
+			return User{}, fmt.Errorf("panel: look up invited address: %w", err)
+		}
+		user, err := scanUser(tx.QueryRow(ctx, `
+			INSERT INTO panel_users (email, display_name, password_hash, is_superadmin)
+			VALUES ($1, $2, $3, FALSE)
+			RETURNING `+userColumns,
+			invite.Email, displayName, passwordHash))
+		if err != nil {
+			return User{}, fmt.Errorf("panel: create member: %w", err)
+		}
+		return user, storeRecoveryCodes(ctx, tx, user.ID, 0, codes)
+	})
+	if err != nil {
+		return Redemption{}, err
+	}
+	got.Codes = codes
+	return got, nil
+}
+
+// AcceptMemberInvite adds the invitation's site to the account that is
+// signed in, when the invitation is for that account.
+func (s *Store) AcceptMemberInvite(ctx context.Context, token string, userID int64,
+	from netip.Addr) (Redemption, error) {
+
+	return s.redeemInvite(ctx, token, from, func(tx pgx.Tx, invite MemberInvite) (User, error) {
+		user, err := scanUser(tx.QueryRow(ctx,
+			`SELECT `+userColumns+` FROM panel_users WHERE id = $1 AND NOT disabled`, userID))
+		if errors.Is(err, ErrNotFound) || (err == nil && user.Email != invite.Email) {
+			return User{}, ErrInviteNeedsAccount
+		}
+		if err != nil {
+			return User{}, fmt.Errorf("panel: look up accepting account: %w", err)
+		}
+		return user, nil
+	})
+}
+
+// redeemInvite consumes an invitation and grants its membership to the
+// account that whose returns.
 //
 // # The order, and why it is this order
 //
 // Consume first. A row another transaction has already taken does not
 // match the UPDATE, so the second caller gets no rows and stops before
 // creating anything - which is how two tabs opened at once produce one
-// member rather than two.
+// member rather than two. Every refusal below rolls that back with the
+// rest, so a refused attempt does not spend the link.
 //
 // # Authority is asked again here
 //
-// The role on the row was checked when it was minted. That was true
-// then. Between then and now the person who minted it may have been
-// demoted or removed, and an invitation that still grants what they
-// could no longer grant is a privilege escalation that outlives the
-// demotion. So the inviter's authority over this site is re-read inside
-// the transaction, and an invitation minted by somebody who has lost it
-// is refused.
-//
-// The one exception is an inviter whose account is gone entirely
-// (created_by is NULL after ON DELETE SET NULL). Refused as well: an
-// invitation nobody can be asked about is an invitation nobody
-// authorised.
-func (s *Store) RedeemMemberInvite(ctx context.Context, token, displayName, passwordHash string,
-	from netip.Addr) (Redemption, error) {
+// The role on the row was checked when it was minted. Between then and
+// now the person who minted it may have been demoted or removed, and an
+// invitation that still grants what they could no longer grant is a
+// privilege escalation that outlives the demotion.
+func (s *Store) redeemInvite(ctx context.Context, token string, from netip.Addr,
+	whose func(pgx.Tx, MemberInvite) (User, error)) (Redemption, error) {
 
-	if token == "" || passwordHash == "" {
+	if token == "" {
 		return Redemption{}, ErrInviteInvalid
 	}
-
-	var (
-		user    User
-		invite  MemberInvite
-		created bool
-	)
+	var got Redemption
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
+		var invite MemberInvite
 		var inviterID *int64
 		err := tx.QueryRow(ctx, `
 			UPDATE panel_member_invites
@@ -330,49 +394,20 @@ func (s *Store) RedeemMemberInvite(ctx context.Context, token, displayName, pass
 		if err != nil {
 			return fmt.Errorf("panel: consume invitation: %w", err)
 		}
-		created = false
-
-		if !inviterMayStillGrant(ctx, tx, inviterID, invite.SiteID, invite.Role) {
-			// Rolled back with the rest of the transaction, so the
-			// invitation is not consumed by a refusal - somebody can
-			// restore the inviter's role and the link still works.
+		if !inviterMayStillGrant(ctx, tx, inviterID, invite) {
 			return ErrInviteInvalid
 		}
-
-		// The account, or the one that already exists. Both are ordinary:
-		// an invitation to a colleague who already signs in here is a
-		// grant of one more site, and there is nothing to create.
-		// scanUser turns "no rows" into ErrNotFound, so that is what is
-		// asked for here. Reading pgx.ErrNoRows instead would never
-		// match and every redemption would fail as an unexpected error -
-		// measured, by writing it that way first.
-		user, err = scanUser(tx.QueryRow(ctx,
-			`SELECT `+userColumns+` FROM panel_users WHERE email = $1`, invite.Email))
-		if errors.Is(err, ErrNotFound) {
-			user, err = scanUser(tx.QueryRow(ctx, `
-				INSERT INTO panel_users (email, display_name, password_hash, is_superadmin)
-				VALUES ($1, $2, $3, FALSE)
-				RETURNING `+userColumns,
-				invite.Email, displayName, passwordHash))
-			if err != nil {
-				return fmt.Errorf("panel: create member: %w", err)
-			}
-			created = true
-		} else if err != nil {
-			return fmt.Errorf("panel: look up invited address: %w", err)
+		user, err := whose(tx, invite)
+		if err != nil {
+			return err
 		}
 
 		// DO NOTHING, not DO UPDATE. An invitation gives access; it is
 		// not a way to take any away. Overwriting the role would mean an
-		// administrator could invite the site's owner as a viewer, open
-		// the link themselves - it is printed on their own screen - and
+		// administrator could invite the site's owner as a viewer and
 		// demote them. Measured on a real database: the site was left
 		// with no owner at all.
 		//
-		// The invitation is minted only for an address with no account,
-		// so a membership standing here at all means one appeared in the
-		// meantime. Leaving it alone is also the only answer that cannot
-		// surprise the person who has it.
 		// The clock starts here, not when the invitation was minted. An
 		// invitation that sat in an inbox for three days still grants the
 		// number of days it promised.
@@ -387,37 +422,42 @@ func (s *Store) RedeemMemberInvite(ctx context.Context, token, displayName, pass
 			invite.SiteID, user.ID, string(invite.Role), inviterID, until); err != nil {
 			return fmt.Errorf("panel: grant membership: %w", err)
 		}
-
 		if _, err := tx.Exec(ctx,
 			`UPDATE panel_member_invites SET used_by = $2 WHERE id = $1`,
 			invite.ID, user.ID); err != nil {
 			return fmt.Errorf("panel: record invitation use: %w", err)
 		}
+		got = Redemption{User: user, Invite: invite}
 		return nil
 	})
 	if err != nil {
 		return Redemption{}, err
 	}
-	return Redemption{User: user, Invite: invite, Created: created}, nil
+	return got, nil
 }
 
-// inviterMayStillGrant answers whether the person who minted an
-// invitation could mint it again today.
+// inviterMayStillGrant answers whether whoever minted an invitation could
+// mint it again today.
 //
-// Read inside the redeeming transaction, against the same rule the
-// members page uses: a superadmin may assign anything, and a member may
-// assign what their own role allows.
-//
-// liveAccess is shared with the members page's own writes, so the
-// question "may this person do this here" has one implementation and one
-// place to be got wrong.
-func inviterMayStillGrant(ctx context.Context, tx pgx.Tx, inviterID *int64, siteID string, role Role) bool {
+// Read inside the redeeming transaction, against the rule the members page
+// uses. An invitation the operator minted has nobody to ask: a developer
+// session runs the deployment, and until this said so none of its
+// invitations could ever be accepted.
+func inviterMayStillGrant(ctx context.Context, tx pgx.Tx, inviterID *int64, invite MemberInvite) bool {
 	if inviterID == nil {
-		return false
+		return mintedByOperator(invite.CreatedLabel)
 	}
-	access, ok := liveAccess(ctx, tx, *inviterID, siteID)
-	return ok && access.CanAssign(role)
+	access, ok := liveAccess(ctx, tx, *inviterID, invite.SiteID)
+	return ok && access.CanAssign(invite.Role)
 }
+
+// mintedByOperator tells the two ways an invitation comes to name no
+// account apart: minted from a shell or a developer session, or by a
+// person whose account has since been deleted (ON DELETE SET NULL). The
+// label is written by the server from the principal - an address for a
+// person, a word for the operator - and an invitation nobody can be asked
+// about is one nobody authorised.
+func mintedByOperator(label string) bool { return !strings.Contains(label, "@") }
 
 // OpenMemberInvites lists the invitations for one site that nobody has
 // accepted yet.

@@ -159,8 +159,11 @@ func TestMemberInviteGrantsWhatItSaysAndNothingTheInviteeChose(t *testing.T) {
 		t.Fatalf("RedeemMemberInvite: %v", err)
 	}
 	user, used := got.User, got.Invite
-	if !got.Created {
-		t.Error("the redemption reports it did not create an account, and the address had none")
+	if len(got.Codes) != RecoveryCodeCount {
+		t.Errorf("the new account came with %d recovery codes, want %d", len(got.Codes), RecoveryCodeCount)
+	}
+	if n, err := store.CountRecoveryCodes(ctx, user.ID); err != nil || n != RecoveryCodeCount {
+		t.Errorf("%d recovery codes stored for the new account (%v), want %d", n, err, RecoveryCodeCount)
 	}
 	if user.Email != invite.Email {
 		t.Errorf("the account was created as %q for an invitation to %q", user.Email, invite.Email)
@@ -339,13 +342,16 @@ func TestARedeemedInvitationNeverLowersAMembershipItFinds(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateMemberInvite: %v", err)
 	}
-	got, err := store.RedeemMemberInvite(ctx, token, "Sahip", hash,
-		netip.MustParseAddr("198.51.100.11"))
-	if err != nil {
-		t.Fatalf("RedeemMemberInvite: %v", err)
+	// The link alone does nothing to an account that exists.
+	if _, err := store.RedeemMemberInvite(ctx, token, "Sahip", hash,
+		netip.MustParseAddr("198.51.100.11")); !errors.Is(err, ErrInviteNeedsAccount) {
+		t.Fatalf("redeeming with a password for an address that has an account = %v, want ErrInviteNeedsAccount", err)
 	}
-	if got.Created {
-		t.Errorf("the address already had an account; Created = true would mean a second one")
+	if _, err := store.AcceptMemberInvite(ctx, token, admin.ID, netip.Addr{}); !errors.Is(err, ErrInviteNeedsAccount) {
+		t.Fatalf("another account accepting = %v, want ErrInviteNeedsAccount", err)
+	}
+	if _, err := store.AcceptMemberInvite(ctx, token, owner.ID, netip.Addr{}); err != nil {
+		t.Fatalf("AcceptMemberInvite: %v", err)
 	}
 
 	access, err := store.AccessFor(ctx, Principal{UserID: owner.ID}, inviteSite)
@@ -523,7 +529,7 @@ func TestNoConstructorTakesAnAddressNoAccountCanHave(t *testing.T) {
 		if _, _, err := store.CreateMemberInvite(ctx, inviteSite, email, RoleViewer, by, 0, 0); !errors.Is(err, ErrEmailUnusable) {
 			t.Errorf("%s: CreateMemberInvite = %v, want ErrEmailUnusable", name, err)
 		}
-		if _, _, err := store.CreateOwnerClaim(ctx, email, "", by, 0); !errors.Is(err, ErrEmailUnusable) {
+		if _, _, err := store.CreateOwnerClaim(ctx, email, "", nil, by, 0); !errors.Is(err, ErrEmailUnusable) {
 			t.Errorf("%s: CreateOwnerClaim = %v, want ErrEmailUnusable", name, err)
 		}
 		if _, err := store.CreateUser(ctx, email, "", "x", false); !errors.Is(err, ErrEmailUnusable) {
@@ -542,5 +548,40 @@ func TestNoConstructorTakesAnAddressNoAccountCanHave(t *testing.T) {
 		if n != 0 {
 			t.Errorf("%s holds %d row(s) for a refused address", table, n)
 		}
+	}
+}
+
+// An invitation loses its author's name when the author's account is
+// deleted, which leaves it looking like one the operator minted. Nobody
+// can be asked about it, so nobody authorised it (PLAN §X2).
+func TestADeletedInvitersInvitationIsNotTheOperators(t *testing.T) {
+	store := newTestStore(t, "davet")
+	ctx := context.Background()
+	owner := inviteFixture(t, store, "silinen-sahip", RoleOwner, false)
+	by := Principal{UserID: owner.ID, Label: owner.Email}
+	invite, _, err := store.CreateMemberInvite(ctx, inviteSite, "sahipsiz@davet.invalid", RoleViewer, by, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	claim, _, err := store.CreateOwnerClaim(ctx, "sahipsiz-devir@davet.invalid", "", nil, by, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = store.Pool().Exec(context.Background(),
+			`DELETE FROM panel_owner_claims WHERE email = 'sahipsiz-devir@davet.invalid'`)
+	})
+	if _, err := store.Pool().Exec(ctx, `DELETE FROM panel_users WHERE id = $1`, owner.ID); err != nil {
+		t.Fatal(err)
+	}
+	hash, err := HashPassword(goodPassword)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.RedeemMemberInvite(ctx, invite, "", hash, netip.Addr{}); !errors.Is(err, ErrInviteInvalid) {
+		t.Errorf("an invitation from a deleted account: %v, want ErrInviteInvalid", err)
+	}
+	if _, _, err := store.RedeemOwnerClaim(ctx, claim, hash, []string{inviteSite}, netip.Addr{}); !errors.Is(err, ErrClaimInvalid) {
+		t.Errorf("a handover link from a deleted account: %v, want ErrClaimInvalid", err)
 	}
 }

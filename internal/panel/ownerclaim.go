@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -54,6 +55,19 @@ type OwnerClaim struct {
 	CreatedLabel string
 	ExpiresAt    time.Time
 	UsedAt       *time.Time
+	// Sites is what accepting it grants ownership of. nil means every
+	// site configured when it is accepted: what a link minted before this
+	// was recorded does.
+	Sites []string
+}
+
+const ownerClaimColumns = `id, email, display_name, created_at, created_label, expires_at, used_at, sites`
+
+func scanOwnerClaim(row pgx.Row) (OwnerClaim, error) {
+	var c OwnerClaim
+	err := row.Scan(&c.ID, &c.Email, &c.DisplayName, &c.CreatedAt,
+		&c.CreatedLabel, &c.ExpiresAt, &c.UsedAt, &c.Sites)
+	return c, err
 }
 
 // Open reports whether this invitation can still be accepted.
@@ -67,7 +81,13 @@ func (c OwnerClaim) Open() bool {
 // stored, so whoever can read this table cannot thereby use what is in
 // it. Losing it means minting another, which is what
 // `panel -owner-link` is for.
-func (s *Store) CreateOwnerClaim(ctx context.Context, email, displayName string, by Principal, ttl time.Duration) (string, OwnerClaim, error) {
+//
+// sites is what the person being handed the panel is told they will own,
+// and it is recorded so that this is what they get: a site added for
+// another customer while the link sat in an inbox is not theirs.
+func (s *Store) CreateOwnerClaim(ctx context.Context, email, displayName string, sites []string,
+	by Principal, ttl time.Duration) (string, OwnerClaim, error) {
+
 	email = NormalizeEmail(email)
 	if email == "" {
 		return "", OwnerClaim{}, errors.New("panel: an invitation needs an email address")
@@ -100,16 +120,16 @@ func (s *Store) CreateOwnerClaim(ctx context.Context, email, displayName string,
 		actorID = by.UserID
 	}
 
-	var claim OwnerClaim
-	err := s.pool.QueryRow(ctx, `
+	if len(sites) == 0 {
+		sites = nil
+	}
+	claim, err := scanOwnerClaim(s.pool.QueryRow(ctx, `
 		INSERT INTO panel_owner_claims
-		  (sha256, email, display_name, created_by, created_label, expires_at)
-		VALUES ($1, $2, $3, $4, $5, now() + $6::interval)
-		RETURNING id, email, display_name, created_at, created_label, expires_at, used_at`,
+		  (sha256, email, display_name, created_by, created_label, expires_at, sites)
+		VALUES ($1, $2, $3, $4, $5, now() + $6::interval, $7)
+		RETURNING `+ownerClaimColumns,
 		hashToken(token), email, displayName, actorID, by.Label,
-		fmt.Sprintf("%d seconds", int(ttl.Seconds())),
-	).Scan(&claim.ID, &claim.Email, &claim.DisplayName, &claim.CreatedAt,
-		&claim.CreatedLabel, &claim.ExpiresAt, &claim.UsedAt)
+		fmt.Sprintf("%d seconds", int(ttl.Seconds())), sites))
 	if err != nil {
 		return "", OwnerClaim{}, fmt.Errorf("panel: create invitation: %w", err)
 	}
@@ -126,14 +146,11 @@ func (s *Store) LookupOwnerClaim(ctx context.Context, token string) (OwnerClaim,
 	if token == "" {
 		return OwnerClaim{}, ErrClaimInvalid
 	}
-	var claim OwnerClaim
-	err := s.pool.QueryRow(ctx, `
-		SELECT id, email, display_name, created_at, created_label, expires_at, used_at
+	claim, err := scanOwnerClaim(s.pool.QueryRow(ctx, `
+		SELECT `+ownerClaimColumns+`
 		  FROM panel_owner_claims
 		 WHERE sha256 = $1 AND used_at IS NULL AND expires_at > now()`,
-		hashToken(token),
-	).Scan(&claim.ID, &claim.Email, &claim.DisplayName, &claim.CreatedAt,
-		&claim.CreatedLabel, &claim.ExpiresAt, &claim.UsedAt)
+		hashToken(token)))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return OwnerClaim{}, ErrClaimInvalid
 	}
@@ -144,8 +161,13 @@ func (s *Store) LookupOwnerClaim(ctx context.Context, token string) (OwnerClaim,
 }
 
 // RedeemOwnerClaim accepts an invitation: it creates the account, makes
-// it an owner of every configured site, and consumes the invitation -
-// all in one transaction.
+// it an owner of the invitation's sites, and consumes the invitation -
+// all in one transaction. sites is what is configured now; a site the
+// invitation names and the deployment no longer has is not granted.
+//
+// Whoever minted it is asked about again, as RedeemMemberInvite asks: an
+// account that could hand the deployment over when it minted the link and
+// no longer can must not still be able to through a link it kept.
 //
 // One transaction because each half is useless without the other. A
 // consumed invitation with no account is a customer locked out with no
@@ -169,19 +191,17 @@ func (s *Store) RedeemOwnerClaim(ctx context.Context, token, passwordHash string
 		return User{}, nil, ErrClaimInvalid
 	}
 
-	codes := make([]string, 0, RecoveryCodeCount)
-	for range RecoveryCodeCount {
-		code, err := newRecoveryCode()
-		if err != nil {
-			return User{}, nil, err
-		}
-		codes = append(codes, code)
+	codes, err := newRecoveryCodes()
+	if err != nil {
+		return User{}, nil, err
 	}
 
 	var user User
-	err := s.inTx(ctx, func(tx pgx.Tx) error {
+	err = s.inTx(ctx, func(tx pgx.Tx) error {
 		var claimID int64
-		var email, displayName string
+		var email, displayName, mintedLabel string
+		var mintedBy *int64
+		var promised []string
 		// Consume first. A row that another transaction has already
 		// taken does not match, so the second caller gets no rows and
 		// stops here rather than creating a second owner.
@@ -189,14 +209,27 @@ func (s *Store) RedeemOwnerClaim(ctx context.Context, token, passwordHash string
 			UPDATE panel_owner_claims
 			   SET used_at = now(), used_from = $2
 			 WHERE sha256 = $1 AND used_at IS NULL AND expires_at > now()
-			RETURNING id, email, display_name`,
+			RETURNING id, email, display_name, created_by, created_label, sites`,
 			hashToken(token), addrOrNull(from),
-		).Scan(&claimID, &email, &displayName)
+		).Scan(&claimID, &email, &displayName, &mintedBy, &mintedLabel, &promised)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrClaimInvalid
 		}
 		if err != nil {
 			return fmt.Errorf("panel: consume invitation: %w", err)
+		}
+		ok, err := mayStillHandOver(ctx, tx, mintedBy, mintedLabel)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return ErrClaimInvalid
+		}
+		if promised != nil {
+			sites = common(promised, sites)
+			if len(sites) == 0 {
+				return ErrClaimInvalid
+			}
 		}
 
 		// The account. Not a superadmin: owning a site and running the
@@ -212,7 +245,7 @@ func (s *Store) RedeemOwnerClaim(ctx context.Context, token, passwordHash string
 			return fmt.Errorf("panel: create owner: %w", err)
 		}
 
-		// Owner on every site the deployment is configured for. Without
+		// Owner on the sites the invitation is for. Without
 		// this the customer signs in to an empty panel and has no way to
 		// give themselves access to their own data.
 		for _, site := range sites {
@@ -256,7 +289,7 @@ func (s *Store) RedeemOwnerClaim(ctx context.Context, token, passwordHash string
 // of which creates an owner.
 func (s *Store) OpenOwnerClaims(ctx context.Context) ([]OwnerClaim, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT id, email, display_name, created_at, created_label, expires_at, used_at
+		SELECT `+ownerClaimColumns+`
 		  FROM panel_owner_claims
 		 WHERE used_at IS NULL AND expires_at > now()
 		 ORDER BY created_at DESC`)
@@ -267,9 +300,8 @@ func (s *Store) OpenOwnerClaims(ctx context.Context) ([]OwnerClaim, error) {
 
 	claims := []OwnerClaim{}
 	for rows.Next() {
-		var c OwnerClaim
-		if err := rows.Scan(&c.ID, &c.Email, &c.DisplayName, &c.CreatedAt,
-			&c.CreatedLabel, &c.ExpiresAt, &c.UsedAt); err != nil {
+		c, err := scanOwnerClaim(rows)
+		if err != nil {
 			return nil, fmt.Errorf("panel: scan invitation: %w", err)
 		}
 		claims = append(claims, c)
@@ -293,6 +325,39 @@ func (s *Store) RevokeOwnerClaim(ctx context.Context, id int64) error {
 		return ErrNotFound
 	}
 	return nil
+}
+
+// mayStillHandOver answers whether whoever minted an owner claim could
+// mint it again today: the operator, or an account that is live and
+// speaks for the whole deployment.
+func mayStillHandOver(ctx context.Context, tx pgx.Tx, by *int64, label string) (bool, error) {
+	if by == nil {
+		return mintedByOperator(label), nil
+	}
+	var superadmin bool
+	err := tx.QueryRow(ctx,
+		`SELECT is_superadmin FROM panel_users WHERE id = $1 AND NOT disabled`, *by).Scan(&superadmin)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("panel: read who minted the invitation: %w", err)
+	}
+	if superadmin {
+		return true, nil
+	}
+	return ownsEverySite(ctx, tx, *by)
+}
+
+// common is the elements of want that are in have, in want's order.
+func common(want, have []string) []string {
+	out := []string{}
+	for _, w := range want {
+		if slices.Contains(have, w) {
+			out = append(out, w)
+		}
+	}
+	return out
 }
 
 // addrOrNull turns an invalid address into a SQL NULL.

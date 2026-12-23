@@ -290,14 +290,6 @@ func (s *Server) addMember(ctx context.Context, lang *ui.Language, r *http.Reque
 	user, err := s.Store.UserByEmail(ctx, email)
 	if err != nil {
 		if errors.Is(err, panel.ErrNotFound) {
-			// No account: an invitation rather than a refusal.
-			//
-			// One form for both, deliberately. Whether this address has
-			// an account is not something the person filling the form
-			// knows, and it is not their business - they are doing one
-			// thing, giving somebody access to this site. A second form
-			// beside this one would ask them to guess, and tell them
-			// they guessed wrong.
 			return s.inviteMember(ctx, lang, r, access, email, role, days)
 		}
 		s.logger().Error("panel: looking up member", "err", err)
@@ -309,7 +301,15 @@ func (s *Server) addMember(ctx context.Context, lang *ui.Language, r *http.Reque
 		until := time.Now().Add(time.Duration(days) * 24 * time.Hour)
 		grant.Until = &until
 	}
-	if err := s.Store.AddMember(ctx, access.SiteID, user.ID, role, grant); err != nil {
+	err = s.Store.RegrantMember(ctx, access.SiteID, user.ID, role, grant)
+	if errors.Is(err, panel.ErrNotFound) {
+		// Somebody new to this site is invited, whether or not their
+		// address has an account here. The account may not be theirs - see
+		// panel.RegrantMember - and whether there is one is not something
+		// the person filling the form knows, or should learn from it.
+		return s.inviteMember(ctx, lang, r, access, email, role, days)
+	}
+	if err != nil {
 		return s.memberWriteFailed(lang, err, "panel: adding member")
 	}
 	detail := map[string]any{"user": user.Email, "role": string(role)}
@@ -323,9 +323,8 @@ func (s *Server) addMember(ctx context.Context, lang *ui.Language, r *http.Reque
 	s.auditFor(ctx, access.Principal, panel.AuditEntry{
 		Action: panel.ActionMemberAdded, SiteID: access.SiteID, Detail: detail,
 	})
-	// "Can now see this site" rather than "was added": the same form also
-	// updates somebody who was already a member, and telling them they
-	// were added would be telling them something that did not happen.
+	// "Can now see this site" rather than "was added": they were on the
+	// list already, and what changed is their role or their end date.
 	return membersPage{Message: lang.Tf("uyeler.erisebiliyor", user.Email)}
 }
 
@@ -417,7 +416,7 @@ func actorID(access panel.Access) *int64 {
 	return &id
 }
 
-// inviteMember mints an invitation for an address with no account.
+// inviteMember mints an invitation for somebody not on this site yet.
 //
 // Reached only from addMember, which is the point: the caller asked for
 // one thing and gets one thing, whichever half of the branch runs.

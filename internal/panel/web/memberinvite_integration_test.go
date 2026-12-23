@@ -363,17 +363,12 @@ func TestOneSiteCannotWithdrawAnothersInvitation(t *testing.T) {
 // signing somebody in without checking a password, on a page anybody
 // holding a link can open.
 //
-// The membership is still granted, because that is what the invitation
-// was for.
+// Nor is the membership granted: the link is on the inviter's own screen,
+// so holding it says nothing about whose address it names (PLAN §X2).
 func TestAnInvitedAddressThatAlreadyHasAnAccountIsNotSignedIn(t *testing.T) {
 	server, client, store, _ := inviteWebFixture(t)
 	ctx := context.Background()
 
-	// The real sequence: invited while they had no account here, and by
-	// the time they open the link they have one - another site invited
-	// them first, or the operator made it. The members page would have
-	// added an existing account directly, so the invitation is minted
-	// through the store and the account appears afterwards.
 	owner, err := store.UserByEmail(ctx, "web-davet-sahip"+testEmailSuffix)
 	if err != nil {
 		t.Fatal(err)
@@ -388,22 +383,26 @@ func TestAnInvitedAddressThatAlreadyHasAnAccountIsNotSignedIn(t *testing.T) {
 	_ = client
 
 	stranger := jarClient(t)
-	status, body := post(t, stranger, server.URL+link, url.Values{
+	_, body := get(t, stranger, server.URL+link)
+	if !strings.Contains(body, LoginPath+"?next=") || strings.Contains(body, `name="parola"`) {
+		t.Error("the page for an address with an account does not lead to signing in with it")
+	}
+	// The token of a session, posted the way the old form was.
+	_, login := get(t, stranger, server.URL+LoginPath)
+	status, _ := postWithToken(t, stranger, server.URL+link, csrfFrom(t, login), url.Values{
 		"ad":            {"Başkası"},
 		"parola":        {"bambaska-bir-parola-123"},
 		"parola_tekrar": {"bambaska-bir-parola-123"},
 	})
-	if status != http.StatusOK {
-		t.Fatalf("accepting answered %d: %q", status, messageOf(body))
+	if status != http.StatusForbidden {
+		t.Errorf("accepting for an address with an account, without signing in, answered %d, want 403", status)
 	}
-
-	// The membership is granted.
 	access, err := store.AccessFor(ctx, principalOf(existing.ID), inviteWebSite)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if access.Role != panel.RoleViewer {
-		t.Errorf("the existing account holds %q on the site; the invitation said viewer", access.Role)
+	if access.Role != "" {
+		t.Errorf("the account holds %q; it was given the site by somebody holding only a link", access.Role)
 	}
 
 	// And nobody was signed in. Asked of the panel rather than of the

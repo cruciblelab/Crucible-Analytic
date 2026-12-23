@@ -54,7 +54,7 @@ func TestOwnerWizardInABrowser(t *testing.T) {
 	})
 
 	token, claim, err := store.CreateOwnerClaim(ctx, email, "Tarayıcı Sahibi",
-		panel.Principal{Label: "test"}, 0)
+		nil, panel.Principal{Label: "test"}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

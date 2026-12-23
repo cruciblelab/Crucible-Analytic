@@ -70,6 +70,19 @@ const recoveryAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
 // internet, which addresses have accounts here.
 var ErrRecoveryInvalid = errors.New("panel: that address and recovery code do not match")
 
+// newRecoveryCodes draws a full set.
+func newRecoveryCodes() ([]string, error) {
+	codes := make([]string, 0, RecoveryCodeCount)
+	for range RecoveryCodeCount {
+		code, err := newRecoveryCode()
+		if err != nil {
+			return nil, err
+		}
+		codes = append(codes, code)
+	}
+	return codes, nil
+}
+
 // newRecoveryCode draws one code.
 func newRecoveryCode() (string, error) {
 	// One byte per character, rejecting the values that would bias the
@@ -141,15 +154,11 @@ func NormalizeRecoveryCode(typed string) string {
 // believes they revoked still opens the account. by is who issued them,
 // zero when the account minted its own at creation.
 func (s *Store) GenerateRecoveryCodes(ctx context.Context, userID, by int64) ([]string, error) {
-	codes := make([]string, 0, RecoveryCodeCount)
-	for range RecoveryCodeCount {
-		code, err := newRecoveryCode()
-		if err != nil {
-			return nil, err
-		}
-		codes = append(codes, code)
+	codes, err := newRecoveryCodes()
+	if err != nil {
+		return nil, err
 	}
-	err := s.inTx(ctx, func(tx pgx.Tx) error {
+	err = s.inTx(ctx, func(tx pgx.Tx) error {
 		return storeRecoveryCodes(ctx, tx, userID, by, codes)
 	})
 	if err != nil {

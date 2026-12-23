@@ -462,6 +462,9 @@ func (s *Server) loadHandover(ctx context.Context, lang *ui.Language, data *setu
 		return err
 	}
 	data.Claims = claims
+	if data.Sites, err = s.configuredSites(ctx); err != nil {
+		return err
+	}
 
 	// An account already exists, so handover has happened. Said plainly
 	// rather than by hiding the form: a developer coming back to add a
@@ -581,7 +584,11 @@ func (s *Server) saveStep(w http.ResponseWriter, r *http.Request, lang *ui.Langu
 		data.Checks = results
 		data.Ran = true
 	case "devir":
-		s.handOver(r, lang, access, &data)
+		if r.PostFormValue("islem") == "geri-al" {
+			s.withdrawClaim(r, lang, access, &data)
+		} else {
+			s.handOver(r, lang, access, &data)
+		}
 	default:
 		// Nothing to save; move on rather than redisplaying.
 		http.Redirect(w, r, SetupPathPrefix+wizardSteps[min(index+1, len(wizardSteps)-1)].ID, http.StatusSeeOther)
@@ -827,7 +834,25 @@ func (s *Server) handOver(r *http.Request, lang *ui.Language, access panel.Acces
 		return
 	}
 
-	token, claim, err := s.Store.CreateOwnerClaim(ctx, email, name, access.Principal, 0)
+	// The sites, against the configured list rather than as the form sent
+	// them. One site needs no choice; with more, the page says that each
+	// customer gets their own, and nothing ticked is not "all of them".
+	sites, err := s.configuredSites(ctx)
+	if err != nil {
+		s.logger().Error("panel: reading configured sites for the handover", "err", err)
+		data.Message, data.Failed = lang.T("hesap.hata.kaydedilemedi"), true
+		return
+	}
+	if len(sites) > 1 {
+		chosen := r.PostForm["site"]
+		sites = slices.DeleteFunc(sites, func(site string) bool { return !slices.Contains(chosen, site) })
+		if len(sites) == 0 {
+			data.Message, data.Failed = lang.T("kurulum.devir.site_secilmedi"), true
+			return
+		}
+	}
+
+	token, claim, err := s.Store.CreateOwnerClaim(ctx, email, name, sites, access.Principal, 0)
 	if err != nil {
 		if errors.Is(err, panel.ErrEmailTaken) {
 			data.Message, data.Failed = lang.T("kurulum.devir.eposta_kayitli"), true
@@ -844,7 +869,7 @@ func (s *Server) handOver(r *http.Request, lang *ui.Language, access panel.Acces
 
 	s.auditFor(ctx, access.Principal, panel.AuditEntry{
 		Action: panel.ActionSetupCompleted,
-		Detail: map[string]any{"invited": claim.Email, "claim_id": claim.ID},
+		Detail: map[string]any{"invited": claim.Email, "claim_id": claim.ID, "sites": claim.Sites},
 	})
 
 	data.ClaimURL = s.absoluteURL(r, ClaimPathPrefix+token)
@@ -859,6 +884,28 @@ func (s *Server) handOver(r *http.Request, lang *ui.Language, access panel.Acces
 	delivery := s.deliverLink(ctx, lang, claim.Email,
 		"posta.davet.konu", "posta.davet.govde", data.ClaimURL)
 	data.Delivery = &delivery
+}
+
+// withdrawClaim ends one open owner invitation.
+func (s *Server) withdrawClaim(r *http.Request, lang *ui.Language, access panel.Access, data *setupPage) {
+	ctx := r.Context()
+	id, ok := parsePositiveID(r.PostFormValue("davet"))
+	if !ok {
+		data.Message, data.Failed = lang.T("kurulum.devir.davet_yok"), true
+		return
+	}
+	if err := s.Store.RevokeOwnerClaim(ctx, id); err != nil {
+		data.Message, data.Failed = lang.T("kurulum.devir.davet_yok"), true
+		if !errors.Is(err, panel.ErrNotFound) {
+			s.logger().Error("panel: withdrawing owner invitation", "err", err)
+			data.Message = lang.T("hesap.hata.kaydedilemedi")
+		}
+		return
+	}
+	s.auditFor(ctx, access.Principal, panel.AuditEntry{
+		Action: panel.ActionOwnerClaimWithdrawn, Detail: map[string]any{"claim_id": id},
+	})
+	data.Message = lang.T("kurulum.devir.geri_alindi")
 }
 
 // absoluteURL builds a link the installer can copy into a message.

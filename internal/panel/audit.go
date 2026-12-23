@@ -96,6 +96,7 @@ const (
 	ActionMemberInvited         = "member.invited"
 	ActionMemberInviteUsed      = "member.invite_used"
 	ActionMemberInviteWithdrawn = "member.invite_withdrawn"
+	ActionOwnerClaimWithdrawn   = "setup.claim_withdrawn"
 
 	ActionTokenCreated = "token.created"
 	ActionTokenRevoked = "token.revoked"

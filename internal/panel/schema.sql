@@ -301,6 +301,11 @@ CREATE TABLE IF NOT EXISTS panel_owner_claims (
     used_by BIGINT REFERENCES panel_users(id) ON DELETE SET NULL
 );
 
+-- The sites accepting it makes the account an owner of, as the page that
+-- minted it said. NULL on a link minted before this was recorded: every
+-- site configured when it is accepted, which is what those links promised.
+ALTER TABLE panel_owner_claims ADD COLUMN IF NOT EXISTS sites TEXT[];
+
 -- Unclaimed invitations, newest first: what the handover page lists.
 CREATE INDEX IF NOT EXISTS idx_panel_owner_claims_open
     ON panel_owner_claims (created_at DESC)

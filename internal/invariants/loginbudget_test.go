@@ -4,6 +4,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -180,5 +181,41 @@ func TestEveryCredentialCheckSpendsAGuessFirst(t *testing.T) {
 		if !exempted[name] {
 			t.Errorf("uncountedChecks exempts %s, which checks no credential any more", name)
 		}
+	}
+}
+
+// No page makes an existing account a member of a site by itself.
+//
+// Holding an account proves nothing about the address on it, so a new
+// person reaches a site by accepting an invitation, signed in
+// (panel.RegrantMember). Store.AddMember grants on the spot; it is for the
+// tests that set a deployment up.
+func TestNoPageGrantsAMembershipNobodyAccepted(t *testing.T) {
+	root := repoRoot(t)
+	seen := 0
+	for _, dir := range []string{"cmd", filepath.Join("internal", "panel", "web")} {
+		err := filepath.WalkDir(filepath.Join(root, dir), func(path string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+				return err
+			}
+			src, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			if strings.Contains(string(src), ".RegrantMember(") {
+				seen++
+			}
+			if strings.Contains(string(src), ".AddMember(") {
+				t.Errorf("%s calls Store.AddMember, which puts an account on a site nobody accepted; "+
+					"invite them instead", path)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if seen == 0 {
+		t.Error("nothing calls Store.RegrantMember: this check is not reading the members page")
 	}
 }

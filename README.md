@@ -1242,7 +1242,9 @@ The last step is **handover**. With every required check passing, the
 installer enters the owner's email address and the panel mints a
 one-time invitation link, shown once - only its SHA-256 is stored.
 Whoever opens it sets their own password, and the account is created and
-made owner of every configured site in one transaction. Losing the link
+made owner of the sites the link was minted for in one transaction. With
+several sites the page asks which. A link can be withdrawn, and one an
+account minted dies with that account's authority. Losing the link
 means minting another:
 
 ```bash

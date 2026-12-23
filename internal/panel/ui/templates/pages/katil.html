@@ -7,11 +7,27 @@ link that no longer works does the same thing in every case - ask
 whoever invited them. */}}
 <p>{{t "katil.gecersiz.govde"}}</p>
 <p class="ipucu">{{t "katil.gecersiz.ipucu"}}</p>
-{{- else if not .CSRF}}
-{{- /* No CSRF token means this render came from renderJoinDone: the
-address already had an account, the membership is granted, and there is
-nothing to submit. The notice above says so. */}}
-<p class="ipucu">{{t "katil.hesap_vardi_ipucu"}}</p>
+{{- else if .Data.HasAccount}}
+{{- /* The address has an account, so the account accepts and not the
+link: whoever invited them is looking at the same link. */}}
+{{- with .Data.Error}}
+<p class="uyari hata" role="alert">{{.}}</p>
+{{- end}}
+<p>{{tf "katil.hesapli.govde" .Data.Invite.SiteID .Data.RoleLabel}}</p>
+{{- if .Data.Mine}}
+<form method="post" action="" class="dar">
+<input type="hidden" name="csrf_token" value="{{.CSRF}}">
+<button type="submit">{{t "katil.hesapli.kabul"}}</button>
+</form>
+{{- else}}
+{{- if .Data.SignedInAs}}
+<p>{{tf "katil.hesapli.baskasi" .Data.SignedInAs .Data.Invite.Email}}</p>
+{{- else}}
+<p>{{tf "katil.hesapli.giris" .Data.Invite.Email}}</p>
+<p><a class="dugme" href="{{.Data.LoginURL}}">{{t "katil.hesapli.giris_dugme"}}</a></p>
+{{- end}}
+<p class="ipucu">{{t "katil.hesapli.ben_acmadim"}}</p>
+{{- end}}
 {{- else}}
 {{- with .Data.Error}}
 <p class="uyari hata" role="alert">{{.}}</p>

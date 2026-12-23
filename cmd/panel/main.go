@@ -487,7 +487,17 @@ func guardedKeyNames() []string {
 // Stdout, once, like the developer link: only the hash is stored, so
 // this is printed here or it is gone.
 func printOwnerLink(ctx context.Context, store *panel.Store, cfg web.Config, baseURL, email string) error {
-	token, claim, err := store.CreateOwnerClaim(ctx, email, "", panel.Principal{
+	// The sites configured now, so that the link grants what the lines
+	// below say it does. None saved yet leaves it to the moment it is used.
+	var sites []string
+	value, err := store.GetSetting(ctx, panel.KeyBeaconSites, "")
+	if err != nil {
+		return err
+	}
+	if saved, ok := value.([]string); ok {
+		sites = saved
+	}
+	token, claim, err := store.CreateOwnerClaim(ctx, email, "", sites, panel.Principal{
 		Kind: panel.PrincipalUser, Label: "kabuk",
 	}, 0)
 	if err != nil {
@@ -502,7 +512,11 @@ func printOwnerLink(ctx context.Context, store *panel.Store, cfg web.Config, bas
 	fmt.Printf("    %s%s\n\n", strings.TrimRight(baseURL, "/"), web.ClaimPathPrefix+token)
 	fmt.Println("Bu bağlantı bir kez çalışır ve yalnız hash'i saklandı — bir daha")
 	fmt.Println("gösterilemez. Kullanan kişi parolasını belirler, hesabı oluşur ve")
-	fmt.Println("yapılandırılmış her sitenin sahibi olur.")
+	if len(claim.Sites) > 0 {
+		fmt.Printf("şu sitelerin sahibi olur: %s\n", strings.Join(claim.Sites, ", "))
+	} else {
+		fmt.Println("o an yapılandırılmış her sitenin sahibi olur.")
+	}
 	fmt.Printf("Geçerlilik süresi: %s\n", claim.ExpiresAt.Format("2006-01-02 15:04 MST"))
 	return nil
 }

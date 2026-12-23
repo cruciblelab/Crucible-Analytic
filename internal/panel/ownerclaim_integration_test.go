@@ -35,7 +35,7 @@ func TestOwnerClaimIsSingleUseUnderConcurrency(t *testing.T) {
 		t.Fatal(err)
 	}
 	token, claim, err := store.CreateOwnerClaim(ctx,
-		"yaris-claim@example.invalid", "Yarış", Principal{Label: "test"}, 0)
+		"yaris-claim@example.invalid", "Yarış", nil, Principal{Label: "test"}, 0)
 	if err != nil {
 		t.Fatalf("CreateOwnerClaim: %v", err)
 	}
@@ -128,7 +128,7 @@ func TestOwnerClaimRefusesEveryDeadLinkTheSameWay(t *testing.T) {
 
 	// Already used.
 	usedToken, usedClaim, err := store.CreateOwnerClaim(ctx,
-		"kullanilmis-claim@example.invalid", "", Principal{Label: "test"}, 0)
+		"kullanilmis-claim@example.invalid", "", nil, Principal{Label: "test"}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,7 +139,7 @@ func TestOwnerClaimRefusesEveryDeadLinkTheSameWay(t *testing.T) {
 
 	// Expired: minted with a lifetime already in the past.
 	expiredToken, expiredClaim, err := store.CreateOwnerClaim(ctx,
-		"suresi-dolmus-claim@example.invalid", "", Principal{Label: "test"}, -time.Minute)
+		"suresi-dolmus-claim@example.invalid", "", nil, Principal{Label: "test"}, -time.Minute)
 	if err != nil {
 		// A negative ttl is normalised to the default, so expire it by
 		// hand instead - which is also what a real expiry looks like.
@@ -194,7 +194,7 @@ func TestOwnerClaimRefusesAnAddressThatAlreadyHasAnAccount(t *testing.T) {
 	ctx := context.Background()
 	existing := mustUser(t, store, "claim", "mevcut", false)
 
-	_, _, err := store.CreateOwnerClaim(ctx, existing.Email, "", Principal{Label: "test"}, 0)
+	_, _, err := store.CreateOwnerClaim(ctx, existing.Email, "", nil, Principal{Label: "test"}, 0)
 	if !errors.Is(err, ErrEmailTaken) {
 		t.Fatalf("CreateOwnerClaim = %v, want ErrEmailTaken", err)
 	}
@@ -208,7 +208,7 @@ func TestOwnerClaimStoresNoUsableToken(t *testing.T) {
 	ctx := context.Background()
 
 	token, claim, err := store.CreateOwnerClaim(ctx,
-		"hash-claim@example.invalid", "", Principal{Label: "test"}, 0)
+		"hash-claim@example.invalid", "", nil, Principal{Label: "test"}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

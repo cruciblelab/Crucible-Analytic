@@ -741,7 +741,7 @@ sayılır. Site listesi gibi bütün siteleri adlandıran bir değeri öteki
 sahipler yalnız kendi siteleriyle görür.
 
 Aynı kural kurulumun tamamına dokunan sayfalar için de geçerli: teknik
-kurulum sihirbazı (son adımı açtığı hesabı **her** sitenin sahibi yapıyor),
+kurulum sihirbazı (son adımı istediği sitelerin sahibini belirliyor),
 posta sunucusu (panelin gönderdiği davet bağlantıları oradan geçiyor) ve
 geliştirici erişimi onayı (onaylanan geliştirici her müşterinin verisine
 ulaşıyor). Birden çok müşteriniz varsa bunları siz yaparsınız.
@@ -1529,8 +1529,21 @@ Kaybederseniz kabuktan yeniden üretebilirsiniz:
 ./bin/panel -config /etc/crucible-analytic/panel.toml -owner-link musteri@example.com
 ```
 
-Bağlantı kullanıldığında tek işlemde: hesap oluşturulur, **yapılandırılmış
-her siteye sahiplik** verilir, davet tüketilir. Yarısı olmaz.
+Bağlantı kullanıldığında tek işlemde: hesap oluşturulur, bağlantının
+üretilirken yazdığı **sitelere sahiplik** verilir, davet tüketilir. Yarısı
+olmaz. Birden çok site varsa sayfa hangilerinin verileceğini sorar; kabuk
+komutu o an panelde kayıtlı sitelerin hepsini verir ve hangileri olduğunu
+yazar. Bağlantı beklerken eklediğiniz bir site o bağlantıya girmez.
+
+**Birden çok müşteriniz varsa** her birine yalnız kendi sitelerini işaretleyip
+ayrı bağlantı üretin. Fazladan ürettiğiniz bağlantıyı aynı sayfadan geri
+alabilirsiniz. Bir hesabın ürettiği bağlantı, o hesap yetkisini kaybedince
+çalışmaz olur.
+
+**Hesabı olan birini siteye eklemek de davetle olur.** Üyeler sayfasına
+yazdığınız adresin bu panelde hesabı olsa da olmasa da bir bağlantı üretilir;
+hesabı olan kişi o hesapla giriş yapıp kabul eder. Kendi kendine eklenmez,
+çünkü bir adresle hesap açmış olmak adresin sahibi olmayı göstermez.
 
 "Yapılandırılmış site", **Siteler adımında panele kaydedilmiş** listedir.
 Panelde liste yokken beacon `beacon.toml`'daki `sites`'ı kabul eder. Ama

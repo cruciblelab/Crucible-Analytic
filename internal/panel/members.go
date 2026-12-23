@@ -235,8 +235,12 @@ func (s *Store) DeploymentAccess(ctx context.Context, p Principal) (Access, erro
 // principals, which no membership names. Asked of the database in one
 // statement, against the same liveMembership every access decision uses.
 func (s *Store) OwnsEverySite(ctx context.Context, userID int64) (bool, error) {
+	return ownsEverySite(ctx, s.pool, userID)
+}
+
+func ownsEverySite(ctx context.Context, q rowQuerier, userID int64) (bool, error) {
 	var every bool
-	err := s.pool.QueryRow(ctx, `
+	err := q.QueryRow(ctx, `
 		WITH sites AS (
 			SELECT site_id FROM panel_site_members
 			UNION
@@ -325,7 +329,25 @@ type Grant struct {
 // back to "no end". A membership that has run out and is given again has
 // to start again; carrying the old date forward would produce an access
 // that was dead the moment it was handed over.
+//
+// No page calls this for an account that is not already on the site: see
+// RegrantMember, and the test in internal/invariants that holds it.
 func (s *Store) AddMember(ctx context.Context, siteID string, userID int64, role Role, g Grant) error {
+	return s.grantMember(ctx, siteID, userID, role, g, true)
+}
+
+// RegrantMember is AddMember for somebody already on the site: their role
+// and end date are given afresh. ErrNotFound when they are not.
+//
+// The members page reaches a new person through an invitation, whether or
+// not their address already has an account. An account proves its address
+// only by being signed in to it: whoever opened one under somebody else's
+// address would otherwise receive every site that person is added to.
+func (s *Store) RegrantMember(ctx context.Context, siteID string, userID int64, role Role, g Grant) error {
+	return s.grantMember(ctx, siteID, userID, role, g, false)
+}
+
+func (s *Store) grantMember(ctx context.Context, siteID string, userID int64, role Role, g Grant, create bool) error {
 	if !role.Valid() {
 		return fmt.Errorf("panel: invalid role %q", role)
 	}
@@ -343,6 +365,9 @@ func (s *Store) AddMember(ctx context.Context, siteID string, userID int64, role
 		}
 		if err := mayActOnMember(ctx, tx, actor, siteID, st.current, role); err != nil {
 			return err
+		}
+		if st.current == "" && !create {
+			return ErrNotFound
 		}
 		// Re-granting is the third way to demote somebody, and until this
 		// was written it was the way that skipped both other checks: an

@@ -37,6 +37,21 @@ nothing about the link above. */}}
 <label for="ad">{{t "kurulum.devir.ad"}}</label>
 <input id="ad" name="ad" type="text" maxlength="80">
 </div>
+{{- if gt (len .Data.Sites) 1}}
+{{- /* Every box ticked is what a single customer with several sites
+wants; the sentence is for the installation that serves several. */}}
+<fieldset class="alan">
+<legend>{{t "kurulum.devir.siteler"}}</legend>
+{{- range .Data.Sites}}
+<label class="secim"><input type="checkbox" name="site" value="{{.}}" checked> {{.}}</label>
+{{- end}}
+<p class="ipucu">{{t "kurulum.devir.siteler_ipucu"}}</p>
+</fieldset>
+{{- else}}
+{{- range .Data.Sites}}
+<p class="ipucu">{{tf "kurulum.devir.tek_site" .}}</p>
+{{- end}}
+{{- end}}
 <button type="submit">{{t "kurulum.devir.olustur"}}</button>
 </form>
 {{- else}}
@@ -53,14 +68,25 @@ the person who could have fixed it has just walked away. */}}
 <thead>
 <tr>
 <th scope="col">{{t "kurulum.devir.eposta"}}</th>
+<th scope="col">{{t "kurulum.devir.siteler_sutun"}}</th>
 <th scope="col">{{t "kurulum.devir.gecerlilik"}}</th>
+<th scope="col"><span class="gizli">{{t "kurulum.devir.geri_al"}}</span></th>
 </tr>
 </thead>
 <tbody>
 {{- range .Data.Claims}}
 <tr>
 <th scope="row">{{.Email}}</th>
+<td>{{if .Sites}}{{range $i, $s := .Sites}}{{if $i}}, {{end}}{{$s}}{{end}}{{else}}{{t "kurulum.devir.butun_siteler"}}{{end}}</td>
 <td>{{$.F.DateTime .ExpiresAt}}</td>
+<td>
+<form method="post" action="">
+<input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+<input type="hidden" name="islem" value="geri-al">
+<input type="hidden" name="davet" value="{{.ID}}">
+<button type="submit" class="ikincil">{{t "kurulum.devir.geri_al"}}</button>
+</form>
+</td>
 </tr>
 {{- end}}
 </tbody>

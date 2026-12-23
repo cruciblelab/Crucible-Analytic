@@ -345,19 +345,31 @@ func TestAddingAMemberDoesTheRightThingForBothKindsOfAddress(t *testing.T) {
 			invites[0].Email, invites[0].Role, "kimse"+testEmailSuffix)
 	}
 
-	// One that does.
+	// One that does: invited like anybody else, and on the site only once
+	// that account accepts (PLAN §X2).
 	status, body = post(t, client, page, url.Values{
 		"islem": {"ekle"}, "eposta": {guest.Email}, "rol": {"viewer"},
 	})
 	if status != http.StatusOK {
-		t.Fatalf("adding an existing account answered %d: %q", status, messageOf(body))
+		t.Fatalf("inviting an existing account answered %d: %q", status, messageOf(body))
 	}
-	access, err := store.AccessFor(ctx, principalOf(guest.ID), site)
-	if err != nil {
-		t.Fatal(err)
+	role := func() panel.Role {
+		access, err := store.AccessFor(ctx, principalOf(guest.ID), site)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return access.Role
 	}
-	if access.Role != "viewer" {
-		t.Fatalf("the membership was not written; role is %q", access.Role)
+	if got := role(); got != "" {
+		t.Fatalf("the account holds %q before accepting anything", got)
+	}
+	link := server.URL + linkPattern.FindString(body)
+	guestClient := signedIn(t, server.URL, guest.Email)
+	if status, body = post(t, guestClient, link, url.Values{}); status != http.StatusSeeOther {
+		t.Fatalf("accepting answered %d: %q", status, messageOf(body))
+	}
+	if got := role(); got != "viewer" {
+		t.Fatalf("after accepting the role is %q, want viewer", got)
 	}
 }
 
@@ -479,6 +491,12 @@ func TestTemporaryAccessIsGrantedShownAndThenGone(t *testing.T) {
 	ownerClient := signedIn(t, server.URL, owner.Email)
 
 	// ---- the form's length reaches the grant ----
+	//
+	// On somebody already on the site: a new person is invited, and the
+	// invitation carries the length (store test).
+	if err := store.AddMember(ctx, site, guest.ID, roleOf("viewer"), panel.Grant{}); err != nil {
+		t.Fatal(err)
+	}
 	status, body := post(t, ownerClient, page, url.Values{
 		"islem": {"ekle"}, "eposta": {guest.Email}, "rol": {"viewer"}, "sure": {"7"},
 	})

@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strings"
@@ -40,6 +41,17 @@ type joinPage struct {
 	// form.
 	Invalid bool
 	Error   string
+
+	// HasAccount is set when the invited address already has an account.
+	// The page then asks for that account to be signed in rather than for
+	// a password: the link alone says nothing about whose address it is.
+	HasAccount bool
+	// Mine is set when the account signed in here is the invited one.
+	Mine bool
+	// SignedInAs is the address of another account signed in here.
+	SignedInAs string
+	// LoginURL is the sign-in form, coming back to this page.
+	LoginURL string
 }
 
 // joinHandler serves and processes an invitation to a site.
@@ -69,6 +81,12 @@ func (s *Server) joinHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	page := joinPage{Invite: invite, RoleLabel: lang.T("rol." + string(invite.Role)), Token: token}
+	userID, err := s.joiningAccount(r, &page)
+	if err != nil {
+		s.logger().Error("panel: reading the invited account", "err", err)
+		s.Renderer.ErrorIn(w, r, http.StatusInternalServerError, lang)
+		return
+	}
 	switch r.Method {
 	case http.MethodGet, http.MethodHead:
 		s.renderJoin(w, r, lang, http.StatusOK, page)
@@ -76,11 +94,77 @@ func (s *Server) joinHandler(w http.ResponseWriter, r *http.Request) {
 		if !s.acceptPost(w, r, lang) {
 			return
 		}
+		if page.HasAccount {
+			s.acceptJoin(w, r, lang, page, userID)
+			return
+		}
 		s.submitJoin(w, r, lang, page)
 	default:
 		w.Header().Set("Allow", "GET, HEAD, POST")
 		s.Renderer.ErrorIn(w, r, http.StatusMethodNotAllowed, lang)
 	}
+}
+
+// joiningAccount fills in what the page needs to know about accounts: does
+// the invited address have one, and is it the one signed in here. Returns
+// the signed-in account when it is.
+func (s *Server) joiningAccount(r *http.Request, page *joinPage) (int64, error) {
+	ctx := r.Context()
+	user, err := s.Store.UserByEmail(ctx, page.Invite.Email)
+	if errors.Is(err, panel.ErrNotFound) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	page.HasAccount = true
+	page.LoginURL = withNext(LoginPath, s.rawNext(r.URL.Path))
+	p, err := s.Sessions.Principal(ctx)
+	if errors.Is(err, panel.ErrNoSession) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	if p.Kind == panel.PrincipalUser && p.UserID == user.ID {
+		page.Mine = true
+		return user.ID, nil
+	}
+	page.SignedInAs = p.Label
+	return 0, nil
+}
+
+// acceptJoin adds the site to the account that is signed in.
+func (s *Server) acceptJoin(w http.ResponseWriter, r *http.Request, lang *ui.Language,
+	page joinPage, userID int64) {
+
+	ctx := r.Context()
+	if !page.Mine {
+		s.renderJoin(w, r, lang, http.StatusForbidden, page)
+		return
+	}
+	got, err := s.Store.AcceptMemberInvite(ctx, page.Token, userID, s.clientAddr(r))
+	if err != nil {
+		if errors.Is(err, panel.ErrInviteInvalid) || errors.Is(err, panel.ErrInviteNeedsAccount) {
+			page.Error = lang.T("katil.hata.artik_gecersiz")
+			s.renderJoin(w, r, lang, http.StatusBadRequest, page)
+			return
+		}
+		s.logger().Error("panel: accepting member invitation", "err", err)
+		s.Renderer.ErrorIn(w, r, http.StatusInternalServerError, lang)
+		return
+	}
+	s.auditInviteUsed(ctx, got)
+	http.Redirect(w, r, sitePath(got.Invite.SiteID), http.StatusSeeOther)
+}
+
+func (s *Server) auditInviteUsed(ctx context.Context, got panel.Redemption) {
+	id := got.User.ID
+	s.audit(ctx, panel.AuditEntry{
+		Action: panel.ActionMemberInviteUsed, ActorKind: panel.PrincipalUser,
+		ActorID: &id, ActorLabel: got.User.Email, SiteID: got.Invite.SiteID,
+		Detail: map[string]any{"role": string(got.Invite.Role), "invite_id": got.Invite.ID},
+	})
 }
 
 func (s *Server) submitJoin(w http.ResponseWriter, r *http.Request, lang *ui.Language, page joinPage) {
@@ -114,6 +198,14 @@ func (s *Server) submitJoin(w http.ResponseWriter, r *http.Request, lang *ui.Lan
 
 	got, err := s.Store.RedeemMemberInvite(ctx, page.Token, name, hash, s.clientAddr(r))
 	if err != nil {
+		if errors.Is(err, panel.ErrInviteNeedsAccount) {
+			// The address got an account while this form was open. The
+			// page as it is now says what to do.
+			if _, err := s.joiningAccount(r, &page); err == nil {
+				s.renderJoin(w, r, lang, http.StatusConflict, page)
+				return
+			}
+		}
 		if errors.Is(err, panel.ErrInviteInvalid) {
 			// It was open when the page was drawn and is not now: it
 			// expired while the form sat there, another tab took it, or
@@ -127,60 +219,27 @@ func (s *Server) submitJoin(w http.ResponseWriter, r *http.Request, lang *ui.Lan
 	}
 
 	id := got.User.ID
-	if got.Created {
-		s.audit(ctx, panel.AuditEntry{
-			Action: panel.ActionUserCreated, ActorKind: panel.PrincipalUser,
-			ActorID: &id, ActorLabel: got.User.Email,
-			Detail: map[string]any{"via": "member_invite", "site": got.Invite.SiteID},
-		})
-	}
 	s.audit(ctx, panel.AuditEntry{
-		Action: panel.ActionMemberInviteUsed, ActorKind: panel.PrincipalUser,
-		ActorID: &id, ActorLabel: got.User.Email, SiteID: got.Invite.SiteID,
-		Detail: map[string]any{"role": string(got.Invite.Role), "invite_id": got.Invite.ID},
+		Action: panel.ActionUserCreated, ActorKind: panel.PrincipalUser,
+		ActorID: &id, ActorLabel: got.User.Email,
+		Detail: map[string]any{"via": "member_invite", "site": got.Invite.SiteID},
 	})
+	s.auditInviteUsed(ctx, got)
 
-	// Signed in immediately when the account is new, for the reason the
-	// owner claim gives: asking somebody to type a password they set four
-	// seconds ago reads as the panel not having believed them.
-	//
-	// Not when it is not new. The password on the form was never applied
-	// to an account that already had one, so signing them in on the
-	// strength of it would be signing somebody in without checking a
-	// password - and this page is reachable by anybody holding a link.
-	if !got.Created {
-		page.Error = ""
-		s.renderJoinDone(w, r, lang, got)
-		return
-	}
+	// Signed in immediately, for the reason the owner claim gives: asking
+	// somebody to type a password they set four seconds ago reads as the
+	// panel not having believed them.
 	if err := s.Sessions.LogIn(ctx, got.User); err != nil {
 		s.logger().Error("panel: signing in new member", "err", err)
 		s.Renderer.ErrorIn(w, r, http.StatusInternalServerError, lang)
 		return
 	}
-	http.Redirect(w, r, sitePath(got.Invite.SiteID), http.StatusSeeOther)
-}
-
-// renderJoinDone is the page an invitee sees when the address already had
-// an account: the site is theirs now, and they sign in as they always do.
-func (s *Server) renderJoinDone(w http.ResponseWriter, r *http.Request, lang *ui.Language,
-	got panel.Redemption) {
-
-	page := &ui.Page{
-		L:       lang,
-		Title:   lang.T("katil.baslik"),
-		Heading: lang.T("katil.baslik"),
-		F:       ui.NewFormatter(lang, s.zone(r.Context())),
-		Data: joinPage{
-			Invite:    got.Invite,
-			RoleLabel: lang.T("rol." + string(got.Invite.Role)),
-		},
-	}
-	page.Notices = append(page.Notices, ui.Notice{
-		Level: ui.NoticeInfo,
-		Body:  lang.Tf("katil.hesap_vardi", got.Invite.SiteID),
+	// The codes, on this page and nowhere else: see submitClaim.
+	s.renderRecoveryCodes(w, r, lang, recoveryCodesPage{
+		Codes:    formatCodes(got.Codes),
+		NextURL:  sitePath(got.Invite.SiteID),
+		FirstRun: true,
 	})
-	s.Renderer.Render(w, r, http.StatusOK, "katil", page)
 }
 
 func (s *Server) renderJoin(w http.ResponseWriter, r *http.Request, lang *ui.Language,

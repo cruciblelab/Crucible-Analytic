@@ -197,7 +197,7 @@ import (
 //
 // # 24
 //
-// Two tables, three columns and a policy, and the reason they share a number is the
+// Two tables, four columns and a policy, and the reason they share a number is the
 // rule written under Fingerprint below: no release tag carries 24, so
 // nothing has ever run it.
 //
@@ -225,6 +225,9 @@ import (
 //     configuration it loaded, for the setup wizard - which until then
 //     said "panele bildirilmemiş" beside every value it listed. Only the
 //     keys internal/configreport lists as not secret reach it.
+//   - panel_owner_claims.sites (X2): the sites a handover link was minted
+//     for. Without it the link granted whatever was configured on the day
+//     it was opened, another customer's site included.
 //
 // Additive in the sense that matters on an upgrade. ADD COLUMN is one of
 // the four DDL forms measured in O1 as accepted on a compressed
@@ -261,7 +264,7 @@ const Version = 24
 // fingerprint. That package is where it belongs: it already asks git
 // what each release looked like, and it already fails rather than skips
 // when the tags are missing.
-const Fingerprint = "2916e6a8fc650a10f6162b6a225b85b3a4ae8aa41b9c4a917d97f2d1a6e3ad3f"
+const Fingerprint = "09f23d747fb38bceda843f553da177e7a084c58d3c052bbebd88dc4b3faa96bc"
 
 // FingerprintOf hashes a set of schema files.
 //
