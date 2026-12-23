@@ -529,7 +529,22 @@ func TestStore_RealToolkit_PruningFollowsRetention(t *testing.T) {
 			"retention boundary, or the prune has nothing to be wrong about", before)
 	}
 
+	// Not while the rows are there: retention drops a week at a time, and
+	// a range over the threshold would count fewer visitors than the
+	// tables beside it list.
 	n, err := f.Sketch.Prune(context.Background(), f.Site, 10)
+	if err != nil {
+		t.Fatalf("Prune: %v", err)
+	}
+	if n != 0 {
+		t.Errorf("Prune removed %d sketch(es) whose rows are still there", n)
+	}
+
+	if _, err := f.Admin.Exec(context.Background(), `DELETE FROM traffic_snapshots
+		WHERE site_id = $1 AND time < now() - interval '10 days'`, f.Site); err != nil {
+		t.Fatal(err)
+	}
+	n, err = f.Sketch.Prune(context.Background(), f.Site, 10)
 	if err != nil {
 		t.Fatalf("Prune: %v", err)
 	}

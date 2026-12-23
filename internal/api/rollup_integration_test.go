@@ -695,6 +695,12 @@ func TestPruningTheRollupFollowsTheRowsItSummarizes(t *testing.T) {
 			"deleted everything would pass this test too")
 	}
 
+	// The rows first, as retention does it. Pruning by age alone is what
+	// TestTheRollupKeepsWhatRetentionHasNotDroppedYet is about.
+	if _, err := admin.Exec(ctx, `DELETE FROM traffic_snapshots
+		WHERE site_id = $1 AND time < now() - make_interval(days => $2)`, site, keepDays); err != nil {
+		t.Fatal(err)
+	}
 	n, err := roll.Prune(ctx, site, keepDays)
 	if err != nil {
 		t.Fatalf("prune: %v", err)
@@ -728,6 +734,55 @@ func TestPruningTheRollupFollowsTheRowsItSummarizes(t *testing.T) {
 	}
 	closeEnough(t, "after pruning", got,
 		oracleSummary(ctx, t, admin, site, from, time.Now().UTC()))
+}
+
+// Retention drops whole chunks, a week each, so rows outlive their age by
+// up to that long. While they are there every breakdown counts them, and
+// a summary that said "0 snapshots" had the panel print "no connections
+// in this period" above a table of the countries they came from.
+func TestTheRollupKeepsWhatRetentionHasNotDroppedYet(t *testing.T) {
+	ctx := context.Background()
+	admin := testdb.Admin(t)
+	const site = "rollup-prune-geride"
+	const keepDays = 3
+	testdb.CleanSite(t, admin, site)
+
+	// Quiet since before the retention age, so nothing newer hides it.
+	old := time.Now().UTC().Add(-5 * 24 * time.Hour).Truncate(storage.RollupBucket)
+	seedRollupTraffic(t, admin, site, old, 40)
+
+	roll := storage.NewRollup(testdb.Pool(t, testdb.Collector))
+	if _, err := roll.Refresh(ctx, site); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := roll.Prune(ctx, site, keepDays); err != nil {
+		t.Fatal(err)
+	}
+
+	store := &Store{pool: testdb.Pool(t, testdb.Reader)}
+	from, to := time.Now().UTC().Add(-30*24*time.Hour), time.Now().UTC()
+	got, err := store.Summary(ctx, site, from, to, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.UniqueIPs == 0 {
+		t.Fatal("no address counted, so the comparison below means nothing")
+	}
+	if want := oracleSummary(ctx, t, admin, site, from, to).Snapshots; got.Snapshots != want {
+		t.Errorf("the summary counts %d address(es) in %d snapshots; the table holds %d",
+			got.UniqueIPs, got.Snapshots, want)
+	}
+
+	// Once the rows are gone the rollup goes too.
+	if _, err := admin.Exec(ctx, `DELETE FROM traffic_snapshots WHERE site_id = $1`, site); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := roll.Prune(ctx, site, keepDays); err != nil {
+		t.Fatal(err)
+	}
+	if left := rollupRowsAt(t, admin, site); left.older != 0 {
+		t.Errorf("%d rollup row(s) outlived the last of their snapshots", left.older)
+	}
 }
 
 type rollupSplit struct{ older, newer int }

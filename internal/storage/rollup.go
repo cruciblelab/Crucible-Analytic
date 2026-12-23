@@ -248,10 +248,15 @@ func (r *Rollup) Refresh(ctx context.Context, siteID string) (RollupReport, erro
 // way for a customer to tell which one is the product's.
 //
 // So the rollup is pruned by the same age the raw table is, and the
-// caller passes the same number it passed to retention. It is a separate
-// call rather than part of the retention wrapper because the wrapper
-// runs as schema_admin over both services' tables, and this table
-// belongs to one of them.
+// caller passes the same number it passed to retention - but never past
+// the site's oldest remaining row. Retention drops whole chunks of a
+// week, so rows outlive their age by up to that long, and pruning ahead
+// of them had the same two answers the other way round. LEAST ignores the
+// NULL of a site with no rows left.
+//
+// It is a separate call rather than part of the retention wrapper because
+// the wrapper runs as schema_admin over both services' tables, and this
+// table belongs to one of them.
 func (r *Rollup) Prune(ctx context.Context, siteID string, keepDays int) (int64, error) {
 	if keepDays <= 0 {
 		return 0, fmt.Errorf("storage: rollup prune: %d days is not a retention", keepDays)
@@ -259,7 +264,10 @@ func (r *Rollup) Prune(ctx context.Context, siteID string, keepDays int) (int64,
 	tag, err := r.pool.Exec(ctx, `
 		DELETE FROM traffic_rollup
 		 WHERE site_id = $1
-		   AND bucket < time_bucket($3::interval, now() - make_interval(days => $2::int))`,
+		   AND bucket < LEAST(
+		           time_bucket($3::interval, now() - make_interval(days => $2::int)),
+		           (SELECT time_bucket($3::interval, min(time))
+		              FROM traffic_snapshots WHERE site_id = $1))`,
 		siteID, keepDays, RollupBucket)
 	if err != nil {
 		return 0, fmt.Errorf("storage: rollup prune: %w", err)

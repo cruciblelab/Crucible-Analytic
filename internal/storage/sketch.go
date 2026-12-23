@@ -360,7 +360,8 @@ func (s *Sketch) storedCutoffDiffers(ctx context.Context, siteID string) bool {
 // The reasoning is Rollup.Prune's: a stored aggregate that outlives the
 // rows behind it is a second, longer history, and the dashboard would
 // draw visitors for days whose detail pages are empty. Same age, same
-// number the caller passed to retention.
+// number the caller passed to retention, and like the rollup never past
+// the oldest row that is still there.
 func (s *Sketch) Prune(ctx context.Context, siteID string, keepDays int) (int64, error) {
 	if keepDays <= 0 {
 		return 0, fmt.Errorf("storage: sketch prune: %d days is not a retention", keepDays)
@@ -368,7 +369,10 @@ func (s *Sketch) Prune(ctx context.Context, siteID string, keepDays int) (int64,
 	tag, err := s.pool.Exec(ctx, `
 		DELETE FROM visitor_sketch
 		 WHERE site_id = $1
-		   AND day < time_bucket($3::interval, now() - make_interval(days => $2::int))`,
+		   AND day < LEAST(
+		           time_bucket($3::interval, now() - make_interval(days => $2::int)),
+		           (SELECT time_bucket($3::interval, min(time))
+		              FROM traffic_snapshots WHERE site_id = $1))`,
 		siteID, keepDays, SketchBucket)
 	switch {
 	case IsMissingTable(err):
