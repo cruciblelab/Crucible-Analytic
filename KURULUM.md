@@ -772,7 +772,11 @@ satır sayısı) aynı kurala bağlı: tek müşterili kurulumda sahip, birden
 çok müşterili kurulumda siz. Sağlık'ın Depolama, Yedek ve Disk bölümleri
 (tablo, yedek ve veritabanı boyutları) de kurulumun toplamı olduğu için
 birden çok müşterili kurulumda tek-site sahibine gösterilmez; yerinde
-"kurulumun diski işletmecide" cümlesi durur.
+"kurulumun diski işletmecide" cümlesi durur. Servislerin sayaçları ve son
+hatası da öyle: beacon bütün siteler için tek satır yazar, ve toplamdan
+kendi sayısını çıkaran bir müşteri öbürünün trafiğini okurdu. O müşteri
+servisin çalıştığını görür, sayıyı görmez; kendi collector örneğinin
+sayaçları kendisinindir.
 
 Yine de bilmeniz gereken şudur: **bu sınır bir uygulama kontrolüdür,
 veritabanı kısıtı değildir.** Düzenleyici bir gereklilik ya da kendi

@@ -90,6 +90,10 @@ func TestAnInstanceRowIsShownToWhoeverOwnsItsSite(t *testing.T) {
 		for _, row := range diagnosticOf(t, c, server.URL).Services.Rows {
 			if row.Instance != "" {
 				file = append(file, row.Instance)
+				// Her own collector's numbers are hers (PLAN §X4).
+				if row.Withheld {
+					t.Errorf("the counters of %s are withheld from a reader shown the row", row.Instance)
+				}
 			}
 		}
 		return page, file

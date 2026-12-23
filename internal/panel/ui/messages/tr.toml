@@ -1081,6 +1081,7 @@ govde = "Merhaba,\n\nBir analitik panelinde bir siteye erişim için davet edild
 # birleştiriliyor; iki yönlü ayna testi ikisini de tutuyor.
 
 [metin.saglik]
+sayac_isletmecide = "Bütün sitelerin toplamı; kurulumu işleten kişi görür."
 baslik = "Sistem sağlığı"
 giris = "Bu sayfada hiçbir ziyaretçi sayısı yok. Süreçlerin durumu, disk kullanımı ve okuma API'sine erişim — yani terminal açmadan önce bakılacak şeyler. Trafik sayıları site sayfalarında."
 eskimis = "haber alınamıyor"
@@ -1348,6 +1349,7 @@ site = "Site başına ayarlar yok: üçü de görünüm (site adı, görünür k
 sir = "Sırlar yok: parolalar ve anahtarlar yapılandırma dosyalarında, panel onları okumuyor."
 ayarlar = "Ayarlar, dosyayı indirenin Ayarlar sayfasında gördüğü hâliyle: site listesi gibi bütün siteleri adlandıran bir değer, kurulumun tamamı adına karar veremeyen birine yalnız kendi sitelerini gösterir."
 disk = "Depolama ve disk yok: tablo boyutları ve veritabanının diskteki boyutu kurulumun tamamına ait; onları kurulumu işleten kişi görür."
+sayac = "Servislerin sayaçları ve son hataları yok: bütün sitelerin toplamı; onları kurulumu işleten kişi görür."
 beacon_site = "Sitelerden gelen ölçüm yok: site başına son olayın zamanı ziyaretlerden türüyor ve bu dosya makineden çıkıyor; Sağlık sayfasında görünüyor."
 
 [metin.saglik.disk_isletmecide]

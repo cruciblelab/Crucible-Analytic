@@ -167,3 +167,30 @@ func TestParseTrustedProxies_RejectsGarbage(t *testing.T) {
 		t.Error("ParseTrustedProxies accepted an unparseable entry")
 	}
 }
+
+// A proxy that adds its own X-Forwarded-For line rather than extending
+// the client's sends two lines, and they are one list in order. Reading
+// the first alone believed the client's: any address it liked, through a
+// proxy the operator had named (PLAN §X4).
+func TestClientIP_ReadsEveryForwardedLine(t *testing.T) {
+	c := Resolver{TrustedProxies: mustPrefixes(t, "127.0.0.1/32", "10.0.0.0/8")}
+
+	r := requestFrom("127.0.0.1:5555", nil)
+	r.Header.Add("X-Forwarded-For", "1.2.3.4")
+	r.Header.Add("X-Forwarded-For", "198.51.100.23")
+	if got := mustResolve(t, c, r); got != netip.MustParseAddr("198.51.100.23") {
+		t.Errorf("ClientIP = %v, want 198.51.100.23 - the client's own line was believed", got)
+	}
+	r.Header.Add("X-Forwarded-For", "10.1.2.3")
+	if got := mustResolve(t, c, r); got != netip.MustParseAddr("198.51.100.23") {
+		t.Errorf("through two proxies ClientIP = %v, want 198.51.100.23", got)
+	}
+
+	// X-Real-IP is one value. Twice, one of them is the client's.
+	r = requestFrom("127.0.0.1:5555", nil)
+	r.Header.Add("X-Real-IP", "1.2.3.4")
+	r.Header.Add("X-Real-IP", "198.51.100.44")
+	if got := mustResolve(t, c, r); got != netip.MustParseAddr("127.0.0.1") {
+		t.Errorf("ClientIP = %v from two X-Real-IP lines, want the peer", got)
+	}
+}

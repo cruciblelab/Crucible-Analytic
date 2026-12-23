@@ -299,6 +299,11 @@ type healthService struct {
 	// action is (the allowlist setting) under the row.
 	UnknownSite int64
 
+	// Withheld says the counters and the last error are missing because
+	// they are every customer's and this reader does not speak for the
+	// deployment (shownBeats).
+	Withheld bool
+
 	LastError   string
 	LastErrorAt time.Time
 }
@@ -516,7 +521,7 @@ func (s *Server) renderHealth(w http.ResponseWriter, r *http.Request, lang *ui.L
 	// into its own field and none of them returns early - which is the
 	// page's entire reason for existing.
 	data.Checks, data.ChecksPassed, data.ChecksError = s.healthChecks(ctx, lang)
-	data.Services, data.ServicesError, data.NoServices = s.healthServices(ctx, lang, now, s.instancesShownTo(ctx, p))
+	data.Services, data.ServicesError, data.NoServices = s.healthServices(ctx, lang, now, p)
 	data.Schema, data.SchemaError = s.healthSchema(ctx, lang)
 	// Not read at all for somebody who is not shown them: a section
 	// left empty by the template is a number still computed, and one
@@ -642,9 +647,50 @@ func (s *Server) instancesShownTo(ctx context.Context, p panel.Principal) func(i
 	return func(instance string) bool { return instance == "" || set[instance] }
 }
 
-// healthServices reads the heartbeat table.
-func (s *Server) healthServices(ctx context.Context, lang *ui.Language, now time.Time, shown func(instance string) bool) ([]healthService, string, bool) {
+// shownBeat is one heartbeat row as this reader may see it.
+type shownBeat struct {
+	heartbeat.Beat
+	Withheld bool
+}
+
+// shownBeats is the heartbeat rows for one reader, on the page and in the
+// diagnostic file alike.
+//
+// The rows a reader may see are instancesShownTo's. A role's own row -
+// the beacon's, a collector serving every site - is shown to everybody,
+// because "is it running" is every customer's question; what it counts is
+// not. Its counters are the sum over all sites, so the owner of one could
+// read the other's events off it by subtracting their own, and its last
+// error is whatever any site's request made the service say. Both are
+// withheld from a reader who does not speak for the deployment (PLAN §X4).
+//
+// The error is masked for everybody, as the log lines of the file are:
+// the text can carry a visitor's address.
+func (s *Server) shownBeats(ctx context.Context, p panel.Principal) ([]shownBeat, error) {
 	beats, err := heartbeat.Read(ctx, s.Store.Pool())
+	if err != nil {
+		return nil, err
+	}
+	whole := s.speaksForDeployment(ctx, p)
+	shown := s.instancesShownTo(ctx, p)
+	out := make([]shownBeat, 0, len(beats))
+	for _, b := range beats {
+		if !shown(b.Instance) {
+			continue
+		}
+		row := shownBeat{Beat: b, Withheld: !whole && b.Instance == ""}
+		if row.Withheld {
+			row.Counters, row.LastError, row.LastErrorAt = nil, "", time.Time{}
+		}
+		row.LastError = maskText(row.LastError)
+		out = append(out, row)
+	}
+	return out, nil
+}
+
+// healthServices is the service rows of the page.
+func (s *Server) healthServices(ctx context.Context, lang *ui.Language, now time.Time, p panel.Principal) ([]healthService, string, bool) {
+	beats, err := s.shownBeats(ctx, p)
 	if err != nil {
 		s.logger().Error("panel: reading service heartbeats", "err", err)
 		return nil, lang.T("saglik.servis.okunamadi"), false
@@ -655,9 +701,6 @@ func (s *Server) healthServices(ctx context.Context, lang *ui.Language, now time
 
 	out := make([]healthService, 0, len(beats))
 	for _, b := range beats {
-		if !shown(b.Instance) {
-			continue
-		}
 		row := healthService{
 			Name:        b.Service,
 			Instance:    b.Instance,
@@ -668,6 +711,7 @@ func (s *Server) healthServices(ctx context.Context, lang *ui.Language, now time
 			LastError:   b.LastError,
 			LastErrorAt: b.LastErrorAt,
 			Profile:     profileLabel(b.Profile),
+			Withheld:    b.Withheld,
 		}
 		// Only the two services that write an address have an opinion, so
 		// only they get a word here. The read API reports nothing and gets

@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/cruciblelab/crucible-analytic/internal/buildinfo"
-	"github.com/cruciblelab/crucible-analytic/internal/heartbeat"
 	"github.com/cruciblelab/crucible-analytic/internal/logging"
 	"github.com/cruciblelab/crucible-analytic/internal/panel"
 	"github.com/cruciblelab/crucible-analytic/internal/panel/preflight"
@@ -91,6 +90,9 @@ type diagnosticService struct {
 	Counters    map[string]int64 `json:"counters"`
 	LastError   string           `json:"last_error,omitempty"`
 	LastErrorAt time.Time        `json:"last_error_at,omitzero"`
+	// Withheld: the counters and the error are missing because they are
+	// the whole deployment's (shownBeats), not because there were none.
+	Withheld bool `json:"withheld,omitempty"`
 }
 
 type diagnosticStorage struct {
@@ -241,7 +243,7 @@ func (s *Server) buildDiagnostic(ctx context.Context, lang *ui.Language, p panel
 		},
 	}
 	out.Schema = s.diagnosticSchema(ctx)
-	out.Services = s.diagnosticServices(ctx, now, s.instancesShownTo(ctx, p))
+	out.Services = s.diagnosticServices(ctx, now, p)
 	// The page's rule (healthPage.DiskWithOperator), and the file's: the
 	// owner of one site among others downloads it too.
 	if s.speaksForDeployment(ctx, p) {
@@ -250,7 +252,7 @@ func (s *Server) buildDiagnostic(ctx context.Context, lang *ui.Language, p panel
 	} else {
 		out.Storage = diagnosticStorage{Tables: []diagnosticTable{}, Withheld: true}
 		out.Disk = diagnosticDisk{Filesystems: []diagnosticFilesystem{}, Withheld: true}
-		out.Omitted = append(out.Omitted, lang.T("saglik.tani.disarida.disk"))
+		out.Omitted = append(out.Omitted, lang.T("saglik.tani.disarida.disk"), lang.T("saglik.tani.disarida.sayac"))
 	}
 	out.API = diagnosticAPIFrom(s.healthAPI(ctx))
 	out.Checks = s.diagnosticChecks(ctx, lang)
@@ -287,19 +289,15 @@ func (s *Server) diagnosticSchema(ctx context.Context) diagnosticSchema {
 	return out
 }
 
-// diagnosticServices is the heartbeat rows, the ones the page would show
-// this reader: an instance is a site id (W3), so the file follows the
-// page's rule, instancesShownTo.
-func (s *Server) diagnosticServices(ctx context.Context, now time.Time, shown func(instance string) bool) diagnosticServices {
-	beats, err := heartbeat.Read(ctx, s.Store.Pool())
+// diagnosticServices is the heartbeat rows as the page shows them to this
+// reader (shownBeats).
+func (s *Server) diagnosticServices(ctx context.Context, now time.Time, p panel.Principal) diagnosticServices {
+	beats, err := s.shownBeats(ctx, p)
 	if err != nil {
 		return diagnosticServices{Rows: []diagnosticService{}, Error: diagnosticError(err)}
 	}
 	out := diagnosticServices{Rows: make([]diagnosticService, 0, len(beats))}
 	for _, b := range beats {
-		if !shown(b.Instance) {
-			continue
-		}
 		out.Rows = append(out.Rows, diagnosticService{
 			Service:    b.Service,
 			Instance:   b.Instance,
@@ -315,6 +313,7 @@ func (s *Server) diagnosticServices(ctx context.Context, now time.Time, shown fu
 			Counters:    b.Counters,
 			LastError:   b.LastError,
 			LastErrorAt: b.LastErrorAt.UTC(),
+			Withheld:    b.Withheld,
 		})
 	}
 	return out

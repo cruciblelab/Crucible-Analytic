@@ -1036,6 +1036,7 @@ govde = "Hello,\n\nYou have been invited to a site on an analytics panel. Open t
 # HTTP request - three sources, three independent failures.
 
 [metin.saglik]
+sayac_isletmecide = "The total of every site; whoever runs the deployment sees it."
 baslik = "System health"
 giris = "No visitor numbers on this page. Process status, disk usage and whether the read API answers - the things to look at before opening a terminal. Traffic numbers are on the site pages."
 eskimis = "not reporting"
@@ -1296,6 +1297,7 @@ site = "No per-site settings: all three are display (site name, visible cards, v
 sir = "No secrets: passwords and keys live in configuration files, which the panel does not read."
 ayarlar = "Settings as the downloader sees them on the Settings page: a value that names every site, such as the site list, shows somebody who cannot decide for the whole deployment only their own sites."
 disk = "No storage or disk: table sizes and the database's size on disk belong to the whole deployment; whoever runs the deployment sees them."
+sayac = "No service counters or last errors: they are the total of every site; whoever runs the deployment sees them."
 beacon_site = "No per-site measurements: the time of each site's last event comes from visits, and this file leaves the machine; the Health page shows it."
 
 [metin.saglik.disk_isletmecide]

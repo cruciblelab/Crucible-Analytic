@@ -57,7 +57,12 @@ func (c Resolver) ClientIP(r *http.Request) (netip.Addr, bool) {
 	// our own trusted chain actually vouched for. Taking the leftmost
 	// entry instead - the obvious-looking choice, and a very common bug
 	// - would take a value the client itself is free to invent.
-	if forwarded := r.Header.Get("X-Forwarded-For"); forwarded != "" {
+	//
+	// Every line of the header, not the first: a proxy that adds its own
+	// line instead of extending the client's sends two, and they are one
+	// list in order (RFC 9110, 5.3). Reading only the first read only the
+	// client's (PLAN §X4).
+	if forwarded := strings.Join(r.Header.Values("X-Forwarded-For"), ","); forwarded != "" {
 		hops := strings.Split(forwarded, ",")
 		for i := len(hops) - 1; i >= 0; i-- {
 			hop, ok := parseHop(hops[i])
@@ -74,9 +79,12 @@ func (c Resolver) ClientIP(r *http.Request) (netip.Addr, bool) {
 	}
 
 	// nginx's other convention, and unlike X-Forwarded-For it is a
-	// single value with no chain to walk.
-	if real, ok := parseHop(r.Header.Get("X-Real-IP")); ok {
-		return real, true
+	// single value with no chain to walk. Sent twice it is not evidence:
+	// one of the two is the client's, and nothing says which.
+	if lines := r.Header.Values("X-Real-IP"); len(lines) == 1 {
+		if real, ok := parseHop(lines[0]); ok {
+			return real, true
+		}
 	}
 
 	// Every hop was itself trusted (or no header was present), so the
