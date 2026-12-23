@@ -41,8 +41,14 @@ import (
 //     before anything is touched. Wrong architecture, truncated file,
 //     missing library and startup panic all fail here - and failing here
 //     costs nothing, because nothing has been replaced yet.
-//  2. The current binaries are moved aside, not deleted.
-//  3. The new ones are renamed into place.
+//  2. The new ones are written beside the current ones, and the current
+//     ones are copied into a checkpoint. A full disk fails here, and that
+//     still costs nothing.
+//  3. The new ones are renamed over the current ones, one by one. Every
+//     name a unit starts is there at every moment, so a machine that loses
+//     power halfway comes back with a mixture of whole binaries rather
+//     than without a collector - or without the upgrader that would have
+//     repaired it.
 //  4. Each installed binary is run with -version again.
 //  5. Any failure in 3 or 4 puts the old ones back.
 //
@@ -209,50 +215,33 @@ func (in Installer) Install(ctx context.Context, pkg Package) (Result, error) {
 		return res, err
 	}
 
-	// ---- 2. the current binaries move aside ----
+	// ---- 2. the new ones beside the old, and a copy of the old ----
 	//
-	// Beside the destination rather than in /tmp, so every rename below
-	// is within one filesystem. A rollback that could fail with
-	// "invalid cross-device link" is a rollback that fails exactly when
-	// it is needed.
+	// The checkpoint is beside the destination rather than in /tmp, so
+	// every rename below is within one filesystem. A rollback that could
+	// fail with "invalid cross-device link" is a rollback that fails
+	// exactly when it is needed.
 	now := in.Now
 	if now == nil {
 		now = time.Now
 	}
 	keep := filepath.Join(binDir, ".previous-"+now().UTC().Format("20060102-150405"))
-	if err := os.MkdirAll(keep, 0o700); err != nil {
-		return res, err
+	saved, err := stage(root, binDir, keep, newBins) // name -> its copy
+	if err != nil {
+		unstage(binDir, newBins)
+		_ = os.RemoveAll(keep)
+		return res, fmt.Errorf("relupdate: the new binaries could not be written beside "+
+			"the current ones, and nothing was replaced: %w", err)
 	}
 	res.Previous = keep
-
-	saved := map[string]string{} // name -> path it was saved to
-	for _, b := range newBins {
-		cur := filepath.Join(binDir, b)
-		if _, err := os.Stat(cur); err != nil {
-			// Not there yet: a new binary this release adds. Nothing to
-			// save, and nothing to put back if this goes wrong - the
-			// rollback below removes it instead.
-			continue
-		}
-		to := filepath.Join(keep, b)
-		if err := os.Rename(cur, to); err != nil {
-			// Failing here is the safe direction: some binaries are
-			// saved, none are replaced, so putting them back is the
-			// whole recovery.
-			rollback(saved, binDir, nil)
-			return res, fmt.Errorf("relupdate: could not move %s aside, so nothing "+
-				"was replaced: %w", b, err)
-		}
-		saved[b] = to
-	}
 
 	// ---- 3. the new ones go into place ----
 	var added []string
 	for _, b := range newBins {
-		src := filepath.Join(root, "bin", b)
-		dst := filepath.Join(binDir, b)
-		if err := copyExecutable(src, dst); err != nil {
+		if err := os.Rename(stagedPath(binDir, b), filepath.Join(binDir, b)); err != nil {
 			rollback(saved, binDir, added)
+			unstage(binDir, newBins)
+			res.Installed = nil
 			res.RolledBack = true
 			return res, fmt.Errorf("relupdate: installing %s failed and the previous "+
 				"binaries were put back: %w", b, err)
@@ -262,6 +251,9 @@ func (in Installer) Install(ctx context.Context, pkg Package) (Result, error) {
 		}
 		res.Installed = append(res.Installed, b)
 	}
+	// Not a reason to undo anything: the names are in place, and what a
+	// crash could still bring back is a whole binary of the old version.
+	_ = syncDir(binDir)
 
 	// ---- 4. and they still run where they now live ----
 	//
@@ -353,15 +345,60 @@ func (in Installer) verify(ctx context.Context, path string) error {
 // returning a failure, and a rollback error would replace the message
 // that says what actually went wrong with one about the cleanup.
 func rollback(saved map[string]string, binDir string, added []string) {
-	// The ones we replaced go back.
+	// The ones we replaced go back, over the new ones rather than after
+	// removing them: a crash in here must not cost a binary either.
 	for name, from := range saved {
-		_ = os.Remove(filepath.Join(binDir, name))
 		_ = os.Rename(from, filepath.Join(binDir, name))
 	}
 	// The ones this release introduced were not there before, so
 	// "putting it back" means taking it away.
 	for _, name := range added {
 		_ = os.Remove(filepath.Join(binDir, name))
+	}
+	_ = syncDir(binDir)
+}
+
+// stage writes the package's binaries beside the ones in binDir and
+// copies the current ones into keep, and returns once all of it is on the
+// disk. Nothing a unit starts has changed when it does.
+//
+// The current ones are copied rather than hard-linked: the first time,
+// they are root's files, and the kernel does not let another account link
+// to those (fs.protected_hardlinks).
+func stage(root, binDir, keep string, names []string) (map[string]string, error) {
+	for _, b := range names {
+		if err := writeExecutable(filepath.Join(root, "bin", b), stagedPath(binDir, b)); err != nil {
+			return nil, err
+		}
+	}
+	if err := os.MkdirAll(keep, 0o700); err != nil {
+		return nil, err
+	}
+	saved := map[string]string{}
+	for _, b := range names {
+		cur := filepath.Join(binDir, b)
+		if _, err := os.Stat(cur); errors.Is(err, fs.ErrNotExist) {
+			// A binary this release adds. Nothing to save, and nothing to
+			// put back if this goes wrong: the rollback removes it.
+			continue
+		}
+		if err := writeExecutable(cur, filepath.Join(keep, b)); err != nil {
+			return nil, fmt.Errorf("keeping a copy of the current %s: %w", b, err)
+		}
+		saved[b] = filepath.Join(keep, b)
+	}
+	if err := syncDir(keep); err != nil {
+		return nil, err
+	}
+	return saved, syncDir(binDir)
+}
+
+// stagedPath is where a new binary waits until it is renamed into place.
+func stagedPath(binDir, name string) string { return filepath.Join(binDir, name+".new") }
+
+func unstage(binDir string, names []string) {
+	for _, b := range names {
+		_ = os.Remove(stagedPath(binDir, b))
 	}
 }
 
@@ -372,37 +409,9 @@ func rollback(saved map[string]string, binDir string, added []string) {
 // an open file is fine - the running process keeps its inode and the
 // next start picks up the new one. It is also atomic, so dst is never
 // half a binary.
-//
-// Copied rather than renamed from the package because the unpack
-// directory is a temporary one that may be on another filesystem, and a
-// cross-device rename fails.
 func copyExecutable(src, dst string) error {
-	in, err := os.Open(src)
-	if err != nil {
-		return err
-	}
-	defer in.Close()
-
-	tmp := dst + ".new"
-	out, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o755)
-	if err != nil {
-		return err
-	}
-	if _, err := io.Copy(out, io.LimitReader(in, maxFile)); err != nil {
-		out.Close()
-		_ = os.Remove(tmp)
-		return err
-	}
-	if err := out.Close(); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	// The mode again after close: OpenFile's permission argument is
-	// masked by umask, and an upgrader running under a umask of 077
-	// would otherwise install binaries the service account cannot
-	// execute.
-	if err := os.Chmod(tmp, 0o755); err != nil {
-		_ = os.Remove(tmp)
+	tmp := stagedPath(filepath.Dir(dst), filepath.Base(dst))
+	if err := writeExecutable(src, tmp); err != nil {
 		return err
 	}
 	if err := os.Rename(tmp, dst); err != nil {
@@ -411,6 +420,50 @@ func copyExecutable(src, dst string) error {
 	}
 	return nil
 }
+
+// writeExecutable copies src to dst and returns once the contents are on
+// the disk. A rename can get there before the contents of the file it
+// names, and a machine that loses power in between starts an empty file.
+//
+// Copied rather than renamed from the package because the unpack
+// directory is a temporary one that may be on another filesystem, and a
+// cross-device rename fails.
+func writeExecutable(src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o755)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(out, in)
+	// The mode again: OpenFile's permission argument is masked by umask,
+	// and an upgrader running under a umask of 077 would otherwise install
+	// binaries the service account cannot execute.
+	err = errors.Join(err, out.Chmod(0o755))
+	err = errors.Join(err, fsync(out), out.Close())
+	if err != nil {
+		_ = os.Remove(dst)
+	}
+	return err
+}
+
+// syncDir puts the names in a directory on the disk.
+func syncDir(dir string) error {
+	d, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	return fsync(d)
+}
+
+// fsync is a variable so a test can see what is written to the disk, and
+// when.
+var fsync = (*os.File).Sync
 
 // versionCheck runs a binary with -version and reports whether it worked.
 //
@@ -502,6 +555,7 @@ func (in Installer) Restore(previous string) error {
 			failed = append(failed, fmt.Sprintf("%s (%v)", e.Name(), err))
 		}
 	}
+	_ = syncDir(binDir)
 	if len(failed) > 0 {
 		return fmt.Errorf("relupdate: could not put back: %s", strings.Join(failed, "; "))
 	}
