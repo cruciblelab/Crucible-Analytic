@@ -152,15 +152,19 @@ func TestOneNamePerDirectoryFamily(t *testing.T) {
 		}
 		rel, _ := filepath.Rel(root, path)
 		// A record of a mistake has to be allowed to contain the mistake.
-		// PLAN.md, NOTES.md and CHANGELOG.md quote the failure as it was
-		// reported; this file's own comment names the discarded spellings
-		// because naming them is what it is for. Four files, listed
+		// PLAN.md, NOTES.md, CHANGELOG.md and the frozen phases under
+		// docs/gecmis quote the failure as it was reported; this file's
+		// own comment names the discarded spellings
+		// because naming them is what it is for. Few, and listed
 		// rather than derived, because "documents the bug" is not a
 		// property anything can read off a file - and a list this short
 		// is safe only because a wrong entry here fails loudly: the
 		// check it exempts is the one that just caught a real defect.
 		switch rel {
 		case "PLAN.md", "NOTES.md", "CHANGELOG.md", filepath.Join("release", "dirfamily_test.go"):
+			continue
+		}
+		if strings.HasPrefix(filepath.ToSlash(rel), "docs/gecmis/") {
 			continue
 		}
 		bodies[rel] = string(body)

@@ -43,8 +43,8 @@ one machine; it is not an installation procedure.
   Postgres-compatible database your own systems can query directly.
 - Serve **both** sources back over a read-only, token-authenticated JSON
   API (`cmd/analytics-api`), so an external management panel can pull each
-  site's statistics over HTTP without touching the database - 28
-  endpoints, including the cross-source ones that answer "which of the
+  site's statistics over HTTP without touching the database - 35
+  per-site routes, including the cross-source ones that answer "which of the
   addresses that hit us actually rendered a page". See "Read-only
   analytics API" below. That API is the contract, not an internal
   detail: the panel in this repository is one of its callers and has no
@@ -217,9 +217,10 @@ of any kind** in that mode
 (useful for an offline VDS, or if you'd rather manage the download
 yourself, e.g. via your own cron job writing into that directory). Either
 way, lookups are then answered locally against four independent in-memory
-range tables - country x {v4,v6}, ASN x {v4,v6} - also mirrored to
-TimescaleDB for durability across restarts, never a live network call, or
-in the common case a database call either, on the request path. Country
+range tables - country x {v4,v6}, ASN x {v4,v6} - never by a live
+network call or a database call on the request path. The ranges are also
+written to TimescaleDB, for queries; no service reads them back, so after
+a start nothing resolves until the first fetch is in. Country
 and ASN are resolved independently per lookup: an IP can be found in one
 dataset and not the other, and `Result.Found` is true if *either*
 succeeds, since the two datasets are sourced separately with their own
@@ -427,7 +428,7 @@ All are `GET` and return JSON. Common query parameters:
 
 | Parameter | Applies to | Default | Meaning |
 | --- | --- | --- | --- |
-| `from` / `to` | everything except `/healthz` | last 24 hours | RFC 3339 timestamps; the range is capped at 90 days. |
+| `from` / `to` | everything except `/healthz` | last 24 hours | RFC 3339 timestamps; the range is capped at 91 days, so that 90 local days always fit across a clock change. |
 | `bot_score_min` | anything with a bot/human split, and the `/crossover/` endpoints | `50` | 0-100 cutoff at or above which an IP counts as a bot. **Rejected with a 400 on `/beacon/` endpoints**, which have no such column - see "Client-side endpoints" below. |
 | `bots` | the `/beacon/` endpoints | `exclude` | `exclude`, `include` or `only`, selecting whether events from self-identified bot user agents are counted. Echoed back in every response. |
 | `limit` / `offset` | the list endpoints | `50` / `0` | Page size (max 1000) and offset (max 100,000). Those responses also carry `total`, so a UI can render "showing 51-100 of 1,234". |
@@ -453,7 +454,7 @@ the long ranges that can come near this are listed in PLAN §O4.
 | `/api/v1/blocklist/preview` | **Wildcard tokens only** - a token scoped to some sites gets `403`, because the answer counts every site. For `country=` and `asn=` rules (repeatable, at most 200 together), how many distinct addresses each matched in the last 24 hours on the database's clock, plus how many addresses were seen and how many of them the lookup placed in a country and in a network. An address a rule already in force refuses is never recorded, so this counts what a *new* rule would add. The panel asks it before it accepts a new blocked country or network. |
 | `/api/v1/sites/{site}/summary` | Unique IPs, bot/human split, peak+avg request rate, busiest-window request count. |
 | `/api/v1/sites/{site}/timeseries` | Unique IPs, bot IPs and rates bucketed over time, for charts. |
-| `/api/v1/sites/{site}/top-ips` | Highest-scoring IPs with their country/ASN/JA4, known-bot flags and last-seen time. |
+| `/api/v1/sites/{site}/top-ips` | Highest-scoring stored addresses with their country/ASN/JA4, known-bot flags and last-seen time. While masking is on, a row is a network, not a visitor. |
 | `/api/v1/sites/{site}/ips/{ip}` | One IP's full detail plus its snapshot timeline - the drill-down behind a row in `top-ips`. Returns `found: false` (not 404) when that IP has no activity in the range, since that's an ordinary answer. |
 | `/api/v1/sites/{site}/countries` | Distinct IPs and bot IPs per country. |
 | `/api/v1/sites/{site}/asns` | Distinct IPs and bot IPs per ASN, with the organization name. |
@@ -628,9 +629,10 @@ country, ASN and visitor ID.
   /64, in both `traffic_snapshots` and `beacon_events`. The masking
   happens when the row is built and as the *last* step: the whole address
   derives the visitor id and resolves country and ASN first, so masked
-  mode costs neither of those. What it does cost is resolution in the
-  crossover join - two visitors in one /24 become one row there - and the
-  views that use it say so rather than quietly showing a smaller number.
+  mode costs neither of those. What it does cost is resolution in every
+  number counted from the collector's addresses - two visitors in one /24
+  are one address in the cards, the breakdowns and the crossover join -
+  and the views say so rather than quietly showing a smaller number.
   An unset config key, an unreadable settings row and an unset struct
   field all mean masked: the value nobody sets is the one that reaches
   production. Set `privacy.ip_storage = "full"` to keep whole addresses,
@@ -638,7 +640,7 @@ country, ASN and visitor ID.
 - **No cookies, and no consent banner needed.**
   `visitor_id = HMAC(daily_salt, site_id ‖ ip ‖ user_agent)`, the
   construction Plausible popularized. The salt is random, held only in
-  memory, and replaced every 24 hours, so an old ID cannot be re-derived
+  memory, and replaced at midnight in the panel's timezone, so an old ID cannot be re-derived
   from an IP afterwards even by whoever holds the database. The cost,
   stated plainly: restarting the process mid-day counts one visitor twice.
 - **Query strings are not stored raw.** Only `utm_*`, `ref`, `gclid`,
@@ -1035,12 +1037,11 @@ export CA_SUPERUSER_DSN=postgres://postgres:postgres@localhost:5432/analytics
 
 # 3. Copy the example config and fill in site_id / backend_addr /
 #    timescale_dsn (and tls.cert_file/key_file if using mode = "full").
-cp config.example.toml config.toml
-$EDITOR config.toml
+cp config.example.toml collector.toml
+$EDITOR collector.toml
 
-# 4. Run it (looks for ./config.toml by default; override with -config).
+# 4. Run it (looks for ./collector.toml by default; override with -config).
 go run ./cmd/collector
-# or: go run ./cmd/collector -config /path/to/config.toml
 
 # 5. Optionally, run the read-only API alongside it, so a panel can pull
 #    the collected statistics over HTTP. It's a separate process with its
@@ -1100,10 +1101,10 @@ fails invisibly.
 
 ### Configuration
 
-Configuration is a single TOML file (default path `config.toml`, override
-with `-config`) - see `config.example.toml` for a fully-commented template.
+Configuration is one TOML file per service (default path `collector.toml`,
+override with `-config`) - see `config.example.toml` for a fully-commented template.
 Only `network.backend_addr` and `storage.timescale_dsn` are required; every
-other field has a default. `config.toml` is gitignored since
+other field has a default. `collector.toml` is gitignored since
 `timescale_dsn` typically carries credentials.
 
 | Field                              | Default             | Meaning                                                        |
@@ -1204,8 +1205,9 @@ panel -config panel.toml -dev-link
 
 That mints a **one-time** link, prints it to stdout, and stores only its
 hash. Opening it starts a developer session and lands on the setup
-wizard. Six steps: what this is, the database and schema, the sites, what
-the config files say, retention, and the final check.
+wizard. Eight steps: what this is, the database and schema, the sites, what
+the customer will see, what the services loaded from their config files,
+retention, the final check, and the handover.
 
 The rules that shape it:
 
@@ -1456,7 +1458,7 @@ changing it means reaching the server.
 ```toml
 [retention]
 days = 90                             # the default; 1..730
-per_site = { "musteri-a" = 30 }       # the one customer who asked for less
+per_site = { "musteri-a" = 30 }       # beacon.toml: the one who asked for less
 interval_hours = 1
 ```
 
@@ -1477,7 +1479,9 @@ customer.
 
 Per-site retention survived the move, in the file, because "this customer
 asked for thirty days" is a real request. The hypertable keeps whatever
-the longest site needs; shorter sites are trimmed by row.
+the longest site needs; shorter sites are trimmed by row. A collector
+serves one site, so its `days` is that site's figure: each one reports it
+in its heartbeat row and the table is kept as long as the longest says.
 
 #### Moving what a file already says
 
@@ -1486,7 +1490,7 @@ copies it in:
 
 ```bash
 panel -config panel.toml -migrate-settings collector \
-      -migrate-from /etc/crucible-analytic/config.toml
+      -migrate-from /etc/crucible-analytic/collector.toml
 ```
 
 It **never overwrites a value somebody already set in the panel**, it
@@ -1789,8 +1793,8 @@ fails is a fault and a query that is slow is a range to narrow. A request
 the client gave up on is neither.
 
 The panel writes a row too, and not for its own page's sake: after a
-release the upgrader restarts all four services and waits for each one's
-row, and a service that never writes one reads as a service that never
+release the upgrader restarts every service the machine runs and waits
+for each one's row, and a service that never writes one reads as a service that never
 came back. Until V4b's fix the panel wrote none, and every release on a
 deployment with the restarter on was rolled back (PLAN §V4b).
 
@@ -2067,11 +2071,11 @@ rather than to the panel.
 It lives in the config file, only as an argon2id hash:
 
 ```bash
-go run ./cmd/devpass          # prompts twice, no echo
+/opt/crucible-analytic/bin/devpass     # prompts twice, no echo
 ```
 
 ```toml
-[developer]
+[developer_gate]
 password_hash = "$argon2id$v=19$m=19456,t=2,p=1$..."
 ```
 

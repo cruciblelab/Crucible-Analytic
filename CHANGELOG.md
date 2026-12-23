@@ -20,6 +20,7 @@ iki sütun (aşağıdaki "full kipi panelden hiç seçilemiyordu" ve "Sihirbaz
 servislerin yüklediğini gösteriyor" maddeleri),
 `beacon_events`'e bir sütun (aşağıdaki "Sahte olaylar" maddesi) ve
 `service_heartbeat`'in yazma kuralı (aşağıdaki "Site başına collector"
+maddesi), `panel_owner_claims`'a bir sütun (aşağıdaki "Davet ve devir"
 maddesi);
 var olan verinin hiçbiri yeniden yazılmıyor, servis durmuyor. Sütun
 eklemesi sıkıştırılmış hipertabloda ölçüldü: sekiz sıkıştırılmış parça
@@ -27,6 +28,208 @@ eklemesi sıkıştırılmış hipertabloda ölçüldü: sekiz sıkıştırılmı
 **v0.20.0 veya daha eskisinden yükselttiyseniz** aşağıdaki yetki
 kusurları tam olarak o kurulumlarda duruyor; **satır güvenliği düzeltmesi
 ise bütün kurulumları** ilgilendiriyor.
+
+### Sağlamlaştırma turu: önce okuyun
+
+Bu tur yeni özellik eklemiyor. Panelin giriş yolu, yazma yolu, kurulum ve
+yükseltme, sayıların doğruluğu ve sayfaların söyledikleri ayrı ayrı
+denetlendi. Aşağıdaki maddeler bulunanlar; her birinin ölçümü
+[`docs/gecmis/plan-X.md`](docs/gecmis/plan-X.md)'de.
+
+**Kuran kişinin yapması gerekenler, hepsi bir arada:**
+
+1. **Bu sürüme elle geçin** (KURULUM §13.5, dört adım), panelden değil.
+   v0.24.0+L4'ün yükselticisi binary'leri şemaya bakmadan değiştiriyor.
+   Bir sonraki sürümden itibaren panelden güncelleme şemayı da yükseltir.
+2. **Konteyner kullanıyorsanız ve yedek açtıysanız, `up -d`'den önce
+   yedekleri dışarı alın** (KURULUM §13.5). Eski sürümler yedeği
+   konteynerin kendi katmanına yazıyordu; imaj değişince silinirdi.
+3. **Dosyaları elle yerleştirdiyseniz** KURULUM §7'deki izin bloğunu bir
+   kez koşun, ya da `install.sh`'ı yeniden çalıştırın. Eski kılavuz
+   `upgrader.toml`'u, yani şemayı yazabilen parolayı, panelin hesabına
+   okutuyordu.
+4. **Yedeği elle açtıysanız** dizini yükselticinin hesabına verin
+   (KURULUM §13, "Yedek"); eski kurulumda yazılamıyordu.
+5. **Panele herkes bir kez yeniden giriş yapar.** Oturumlar artık hangi
+   parolayla açıldığını taşıyor; eskiler taşımıyor.
+6. **`panel.toml`'da `Europe/Istanbul` dışında bir saat dilimi yazıyorsa**
+   ve panelde kaydedilmemişse, Ayarlar'da bir kez kaydedin. Beacon günün
+   sınırını oradan okuyor, `panel.toml`'u okuyamıyor.
+7. `nginx` ya da başka bir vekilin arkasındaysanız `X-Forwarded-For`
+   satırınıza KURULUM §8 ve §10'daki bloktan bakın.
+
+### Panele giriş: haklar gerçekten beş, parola değişince öbür cihazlar çıkıyor
+
+**Kuran kişinin yapması gereken:** hiçbir şey. Yükseltmeden sonra herkes
+bir kez yeniden giriş yapar.
+
+- Yanlış parola ve yanlış ikinci faktör kodu için beş hak vardı, ama aynı
+  anda gelen istekler hepsini birden deniyordu: altmış koddan 47'si
+  doğrulanıyordu. Hak artık doğrulamadan önce harcanıyor. Hesap
+  sayfasındaki "mevcut parolanız" kutusu da aynı hakkı kullanıyor;
+  eskiden sınırsızdı.
+- Parolayı değiştirmek ya da iki faktörü açıp kapatmak, değişikliği yapan
+  dışındaki bütün oturumları kapatıyor. Eskiden sayfa bunu söylüyordu ama
+  olmuyordu.
+- Anonim istekler denetim kaydını şişiremiyor (200 istek 41,7 MB
+  yazabiliyordu).
+
+### Davet ve devir: siteye herkes kendi hesabıyla, kendi kabulüyle giriyor
+
+**Kuran kişinin yapması gereken:** şema yükseltmesi (24, yukarıda).
+Bekleyen bir devir bağlantınız varsa yeniden üretin.
+
+- Hesabı olan birini siteye eklemek onu anında ekliyordu. Birinin
+  adresine kendi sitenizden davet üretip hesabı kendiniz açtıysanız,
+  başka bir müşteri o kişiyi eklediğinde onun sitesine siz giriyordunuz.
+  Artık herkese davet gidiyor ve daveti hesabın sahibi kabul ediyor.
+- Devir bağlantısı hangi siteleri verdiğini taşıyor. Beklerken eklenen
+  başka bir müşterinin sitesi artık onunla birlikte gitmiyor. Bağlantı
+  geri alınabiliyor.
+- Geliştiricinin ürettiği davetler hiçbir zaman kabul edilemiyordu;
+  düzeldi.
+- Davetle katılan kişi de kurtarma kodlarını görüyor.
+
+### Geliştirici parolası: yanlış denemeyle kilitlenemiyor
+
+**Kuran kişinin yapması gereken:** hiçbir şey. İki ya da daha çok
+müşterili kurulumda istenirse `panel.toml`'a `[dev_access]
+approve_from_shell = true`.
+
+- Bir sitenin izleyicisi, geliştirici parolasını sorulan sayfalarda yanlış
+  yazarak işletmecinin parolasını bütün panelde kilitleyebiliyordu.
+  Artık yalnız o parolayla iş yapabilecek kişinin denemesi sayılıyor.
+- Tek sitenin sahibi ikinci siteyi ekleyince kurulum adına yetkisini
+  kaybediyordu. Artık yeni sitenin de sahibi oluyor.
+- Birden çok müşterili kurulumda geliştirici bağlantısını onaylayabilecek
+  kimse yoktu. Yeni ayar açılırsa onay sunucudaki kabuktan veriliyor ve
+  denetim kaydına yazılıyor; varsayılan kapalı.
+
+### Birden çok müşteri: ortak sayılar yalnız kurulumun sahibine
+
+**Kuran kişinin yapması gereken:** hiçbir şey.
+
+- Beacon bütün siteler için tek satır yazıyor. Bir sitenin sahibi bu
+  satırın sayaçlarını görüyor ve kendi sayısını çıkarınca öbür müşterinin
+  trafiğini buluyordu. Artık sayaçlar ve son hata yalnız kurulum adına
+  konuşana gösteriliyor. Hata metnindeki adresler herkes için kısaltılıyor.
+- Panel ve beacon `X-Forwarded-For`'un yalnız ilk satırını okuyordu;
+  kendi satırını ekleyen bir vekilin arkasında ziyaretçi istediği adresi
+  yazabiliyordu. Artık bütün satırlar tek liste.
+
+### Site başına saklama süresi: kısa olan, öbür sitenin kayıtlarını silmiyor
+
+**Kuran kişinin yapması gereken:** hiçbir şey.
+
+Site başına bir collector çalıştıran makinede hepsi aynı tabloya yazar.
+Her collector tablonun süresini kendi `[retention] days` değerine
+çekiyordu; 30 gün yazan müşteri, 365 gün yazanın kayıtlarını siliyordu.
+Artık tablo en uzun süreye göre tutuluyor, her collector kendi sitesinin
+fazlasını siliyor. Silinmiş kayıtlar geri gelmez.
+
+### Panelin söylediği, olanın kendisi
+
+**Kuran kişinin yapması gereken:** hiçbir şey.
+
+- Kart ve kırılım seçimi, adları hiçbir yerde yazmayan bir metin
+  kutusuydu; artık kutucuklar. Geliştirici erişiminin ve ayrıntılı kaydın
+  bitişi de elle yazılan bir zaman damgası değil, seçilen bir süre
+  (**en çok 7 gün**).
+- Bir sınırı **0** bırakmak artık yardım metninin dediği gibi yapılandırma
+  dosyasındaki değer demek. Eskiden sınırı kaldırıyordu: formu olduğu gibi
+  kaydeden biri korumayı kapatmış oluyordu.
+- İngilizce panelin Ayarlar sayfası artık İngilizce.
+- Ölçüm kodu Ayarlar'da da var. 390 piksellik ekranda sayfa yana kaymıyor.
+- Sağlık ve sihirbaz, olmayan birim adları ve yanlış komutlar önermiyor.
+
+### Collector: site artık veritabanına, bir porta ya da bir sertifikaya bağlı değil
+
+**Kuran kişinin yapması gereken:** `install.sh`'ı yeniden çalıştırmak
+(systemd birimleri de yenileniyor).
+
+- **Veritabanı kapalıyken müşterinin sitesi açık kalıyor.** Collector
+  veritabanı cevap vermezse dinlemeye başlamadan kapanıyor, beş denemeden
+  sonra systemd de bırakıyordu. Artık önce site sunuluyor, kayıt
+  veritabanı gelince kendiliğinden başlıyor. Yanlış parolada ve eski
+  şemada da böyle, yani **"servis ayakta" artık "kayıt yapıyor" demek
+  değil**: günlükte `NOTHING IS BEING RECORDED` arayın.
+- **Tek bozuk satır yalnız kendisini götürüyor.** Kimliği doğrulanmamış
+  bir TLS "merhaba"sı, o aralıkta sitede olan herkesin kaydını
+  siliyordu.
+- Veritabanı kısa süre gidip gelince olaylar tutuluyor ve her satır bir
+  kez yazılıyor (beacon en çok bir saat bekletiyor).
+- **Yenilenen sertifika** bir dakika içinde, yeniden başlatmadan
+  sunuluyor. Eskiden collector süresi dolana kadar eskisini sunuyordu.
+- Tam vekil kipinde site, ziyaretçinin HTTPS ile geldiğini öğreniyor
+  (`X-Forwarded-Proto`, `-Host`, `X-Real-IP`). HTTPS'e zorlayan siteler
+  sonsuz yönlendirmeye giriyordu. Önünde bir CDN varsa `X-Real-IP`
+  CDN'in adresini taşır.
+- Dinleyemeyen servis ayakta görünmek yerine sebebini yazıp kapanıyor.
+- Reddedilen istekler günlüğü dolduramıyor: beş saniyelik aynı selde
+  8,7 MB yerine 4 KB.
+- Beacon'ın eşzamanlı istek sınırı gerçekten sınırlıyor; saat geri
+  alındığında hız sayımı donmuyor; yarım inen ülke/ASN dosyası çalışan
+  tablonun yerine geçmiyor.
+
+### Kurulum, güncelleme ve yedek
+
+**Kuran kişinin yapması gereken:** en üstteki liste. Kaynaktan paket
+üretiyorsanız paketin kökünde artık `VERSION` dosyası var;
+`release/build.sh` onu kendisi yazıyor.
+
+- **Güncelleme yalnız imzalı listedeki dosyaları kuruyor.** İmzalı bir
+  pakete eklenen fazladan bir dosya çalıştırılıyor ve kuruluyordu; eski bir
+  paket yeni bir sürümün adıyla sunulabiliyordu. `releasesign` artık
+  pakette, yani doğrulama kaynak ağacı istemiyor.
+- **Panelden güncelleme şeması değişen bir sürüme de geçiyor:** önce yedek,
+  sonra şema, sonra binary'ler. Biri olmazsa hiçbir binary değişmiyor.
+  Güncelleme ortasında elektrik kesilirse binary dizini hiçbir an boş
+  kalmıyor; bunun için `bin/`'in diskinde bir sürümlük fazladan yer
+  gerekiyor.
+- Yalnız collector ve panel çalıştıran makinede her güncelleme geri
+  alınıyordu; ikinci sitenin collector'ı hiç yeniden başlatılmıyordu.
+  Düzeldi. İkinci site için `crucible-collector@.service` (KURULUM §7).
+- **Yedek:** systemd kurulumunda artık gerçekten yazılıyor; konteynerde
+  imaj güncellemesinde silinmiyor; tablonun boyu kadar bellek istemiyor
+  (100 MB'lık tabloda 393 MB'tan 35 MB'a).
+- **Yeni makineye taşıma:** `upgrader -restore <dosya>` ve KURULUM §13'te
+  adım adım yolu. Geri yüklenen veritabanı yeni kayıt da ekleyebiliyor;
+  eskiden ilk davet "duplicate key" ile düşerdi.
+- `install.sh`'ı yeniden çalıştırmak yapılandırmadaki yolları
+  değiştirmiyor ve çalışan sitenin kayıtlarını bekletmiyor.
+- **Konteyner:** aynı makinede ikinci müşterinin yığını birincisinin
+  verisine dokunmuyor (`COMPOSE_PROJECT_NAME`; çalışan yığınların adı
+  değişmiyor); öndeki vekil `.env`'deki `TRUSTED_PROXIES` ile tanıtılıyor;
+  devir teslim artık yapılabiliyor.
+
+### Sayılar
+
+**Kuran kişinin yapması gereken:** hiçbir şey. Yazılmış satırlar
+değişmiyor.
+
+- **Aynı kişi her gün iki kez sayılmıyor.** Ziyaretçi kimliğinin tuzu
+  beacon'ın başladığı saatte değişiyordu; artık panelin saat dilimine göre
+  gece yarısı. Bu sürümden önceki günlerin sayısı olduğu gibi kalır.
+  Ziyaretçiye dönük `/privacy` yanıtına `identifier_rotates_at` ve
+  `identifier_rotates_zone` eklendi.
+- **Tam adres kipinde** (`privacy.ip_storage = "full"`) kartlar, ülkeler ve
+  ağlar da tek tek ziyaretçileri sayıyor; eskiden ağları sayıyor, ağdaki bir
+  botu yanındaki insanlara da yazıyordu. Maskeli kipte sayılar aynı. Kip
+  dönemin ortasında değiştiyse sayfa bunu söylüyor.
+- 90 gün düğmesi, yaz saati uygulayan dilimlerde yılın üç ayı boş sayfa
+  veriyordu.
+- Bot kartı 50'den, altındaki grafik 70'ten başlayarak sayıyordu; ikisi
+  de 50.
+- 30 günlük sayfada kartlar ve grafik kaybolmuyor, Ülkeler bölümü geliyor
+  (3,6 milyon satırlık bir ayda 55 saniyede bitmeyen sorgu 0,75 saniye).
+  Böyle bir sayfa artık en çok 8 saniye bekletiyor, eskiden 5'te
+  bırakıyordu. İki kişi aynı anda teknik görünümü açarsa alttaki teknik
+  blokların bir kısmı hâlâ yetişmeyebiliyor.
+- "JavaScript çalıştırdı" oranı yalnız iki kaynağın birlikte çalıştığı
+  süreyi karşılaştırıyor. İki gün önce eklenen ölçüm kodu 30 günlük sayfada
+  "%6,7" gösteriyordu.
+- Uzun süre bağlantı almayan site, dolu bir tablonun üstünde "kayıtlı
+  bağlantı yok" yazısını görmüyor.
 
 ### Go 1.26.12 ve güncel bağımlılıklar — biri collector'ı ilgilendiren yedi açık kapandı
 

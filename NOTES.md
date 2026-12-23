@@ -26126,3 +26126,89 @@ değil, ürünün ana yolunda.
 - CI ve README'deki "21 baselined items" sayısı yanlıştı (57 idi, şimdi 55);
   sayı kaldırıldı.
 
+
+## Sağlamlaştırma turu — X (2026-12-23)
+
+Sahip uzun aradan sonra yenilik değil sağlamlaştırma istedi ve soruya cevap
+veremeyeceğini söyledi. Altı ayrı denetim yapıldı: giriş ve yetki, yazma
+yolu, kurulum/yükseltme/yedek, sayılar, kullanıcının gördüğü yüzey, kod
+borcu. Her kaydın kendi metni ve ölçümü `docs/gecmis/plan-X.md`'de; burada
+yalnız kararlar ve dersler var.
+
+### Kararı kimin olduğu nasıl ayrıldı
+
+Bulgu yazılı bir kuralı uyguluyorsa düzeltildi. Kuralı değiştirmeyi ya da
+yeni bir davranış seçmeyi istiyorsa düzeltilmedi, PLAN'ın "Beklenen
+kararlar" listesine yazıldı. Tek istisna iki müşterili kurulumda
+geliştiricinin kilitli kalması: çözümü (`[dev_access] approve_from_shell`)
+yazıldı ama varsayılanı kapalı, yani kural sahip açana kadar aynı.
+
+### Alınan kararlar ve reddedilen yollar
+
+- **Giriş hakkı doğrulamadan önce harcanıyor, doğruysa geri veriliyor (X1).**
+  Doğrulamayı kilit altında yapmak da aynı sonucu verirdi, ama argon2
+  kilidi yüz milisaniye tutar ve bir hesaba saldıran, o hesabın sahibini
+  sıraya sokardı.
+- **Hesabı olan kişi de davetle ekleniyor (X2).** Adresin doğrulandığını
+  saklayan bir sütun daha hafif görünüyordu; ama doğrulama "bu adres
+  onundur" der, "bu siteye girmek istiyor" demez.
+- **Oturum, açıldığı kimlik bilgisinin izini taşıyor (X10).** Oturum
+  tablosuna kullanıcı sütunu ekleyip satır silmek yerine: silme, silinirken
+  açılan oturumu kaçırır; iz her istekte karşılaştırılıyor.
+- **SQL metni denetimi tip bilgisiyle yazıldı (E2).** gosec'in kuralı
+  `database/sql` çağrılarını arıyor, ürün pgx kullanıyor: o kural bu
+  projenin tek bir cümlesine bakmıyordu. Metin arayan bir kural da yardımcı
+  işlevden geçen metni göremezdi. İlk hâlinden üç
+  mutasyon sağ çıktı (yöntem değeri, çağıranı görünmeyen işlev).
+- **Collector veritabanı olmadan da siteyi sunuyor (X6).** Yanlış parola
+  ve eski şema da buna dahil. "Yanlış ayarda kapanmak" daha dürüst
+  görünüyordu; ama kapanan şey müşterinin sitesi, ayarı düzeltecek kişi
+  ise işletmeci. Bunun yerine kayıt yapılmadığı günlüğe ERROR olarak
+  yazılıyor. Okunamayan bir yapılandırma dosyasında yine kapanıyor.
+- **Yarım kalan yazmada önce sunucuya soruluyor (X6).** `COMMIT` sırasında
+  kopan bağlantıda körlemesine yeniden yazmak satırı ikiler, bırakmak
+  kaybeder; `txid_status` üçüncü yol.
+- **Saklama süresini collector'lar birbirinden okuyor (X14).** Ayarı panele
+  geri taşımak tek kaynak verirdi, ama süre bilerek dosyaya alınmıştı.
+  Kalp atışı satırı zaten herkesin okuduğu tek yer. Süresini söylemeyen bir
+  satır varken tablo kısaltılmıyor: fazla tutmak bir saat sonra düzelir,
+  silinen düzelmez.
+
+### Dersler
+
+- **"Sayıyor" ile "sınırlıyor" ayrı iddialar.** Giriş hakkı, beacon'ın
+  eşzamanlılık sınırı ve panelin 0'ı: üçü de doğru sayıyordu, hiçbiri
+  durdurmuyordu. Sınayan testlerin hepsi tek tek istek gönderiyordu.
+- **Kılavuzun kendisi de çalıştırılmadıkça yanlıştır.** Yedek için verilen
+  satır, izin adımı, imza komutu, devpass'ın çıktısı ve collector birimi:
+  hepsi okunduğunda doğru, koşulduğunda yanlıştı. Artık testler blokları
+  belgeden alıp koşuyor.
+- **Aynı makinede ikinci müşteri, tek müşterili her varsayımı bulur.**
+  Compose'un yığın adı, tablonun saklama süresi, yeniden başlatıcının birim
+  listesi, beacon'ın ortak satırı.
+- **Yeni bir değişmez birleşmede kendini kanıtlar.** Üç dal birleşince
+  E2'nin denetimi bir dönüşümde çöktü, günlük anahtarı ve kilit denetimleri
+  X14'ün yeni kodunu yakaladı; üçü de koşmadan görülmezdi.
+- **Kendi sınamamız da ortak kaynağı tüketir.** Bir uygulayıcının testi
+  PostgreSQL'in bağlantı yuvalarını bitirdi, öbürünün koşusu düştü. Bu
+  turdan beri ikinci küme ayrı bir ağ ad alanında, aynı portta.
+
+### Ölçülmeyenler
+
+Bu makinede Docker sunucusu, systemd (PID 1), gerçek SMTP ve GitHub
+Actions yok. Konteyner değişiklikleri `docker compose config` ile, birim
+değişiklikleri vekil betiklerle sınandı; elektrik kesintisi `SIGKILL` ile
+taklit edildi. İkisi mutasyondan sağ çıktı ve öyle bırakıldı: collector'ın
+`recordable` yerine `storage ready` beklemesi (yalnız zaman farkı) ve bütün
+tablolar yüklendikten sonra süren yeniden deneme zamanlayıcısı (istek
+göndermiyor). Gerçek ortam denemeleri PLAN §X13.
+
+Bilinen iki sınır: 3,6 milyon satırlık bir ayda iki kişi teknik görünümü
+aynı anda açınca sayfa başına ortalama 4,4 blok hâlâ yetişmiyor (önce
+7,6; kartlar ve grafik her seferinde geliyor), kalan yavaşlık O4'ün
+konusu. Ve maskeli kipte bir haftaya kadar olan aralıklar %5–7 yavaşladı
+(1–40 ms): sayımın adres yerine jetonu da bakması gerekiyor.
+
+Yayımlanmamış şema 24'ü `full` kipte koşturmuş bir makine varsa bir kez
+`DELETE FROM visitor_sketch_state;` gerekir, eskizler yeniden hesaplansın
+diye. Hiçbir etiket eskiz taşımadığı için KURULUM'a yazılmadı.

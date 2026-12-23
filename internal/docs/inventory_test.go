@@ -54,8 +54,8 @@ type docClass struct {
 // documentClass separates the documents that describe the system as it
 // is from the ones that record what happened to it.
 //
-// Only the first kind can be held to its pointers. PLAN.md and NOTES.md
-// name `net/http`, `pgx/v5`, `internal/config` and a dozen files that
+// Only the first kind can be held to its pointers. NOTES.md and the
+// finished phases name `net/http`, `pgx/v5`, `internal/config` and a dozen files that
 // have since moved - every one of them correct as history and
 // unresolvable as a path today. A record naming a file that no longer
 // exists is not wrong; it is a record.
@@ -75,7 +75,7 @@ var documentClass = map[string]docClass{
 	"KARSILASTIRMA.md": {true, "compares this product against Umami as both are today; " +
 		"its measurements name the file that produced them and must keep resolving"},
 
-	"PLAN.md":  {false, "a record: phases as they were planned and carried out, naming the files of the day"},
+	"PLAN.md":  {false, "names what the open phases will add, which is not a path yet"},
 	"NOTES.md": {false, "a record: why each decision was made, at the time it was made"},
 	"CHANGELOG.md": {false, "a record: what each release changed, written when it changed and " +
 		"not rewritten afterwards"},
@@ -88,6 +88,10 @@ var documentClass = map[string]docClass{
 	"internal/ja4/testdata/README.md":    {true, "says where each fixture came from and which test reads it"},
 	"internal/panel/ui/static/VENDOR.md": {true, "says which vendored file is which, and where it came from"},
 }
+
+// frozenPhases holds the finished phases, moved out of PLAN.md as they
+// were. The whole folder rather than each file: nothing else goes there.
+const frozenPhases = "docs/gecmis/"
 
 // pathReference matches a backticked token with a slash in it that does
 // not begin with one.
@@ -288,6 +292,9 @@ func checkableDocuments(t *testing.T) map[string]string {
 	docs := map[string]string{}
 	for _, name := range names {
 		class, known := documentClass[name]
+		if strings.HasPrefix(name, frozenPhases) {
+			class, known = docClass{false, "a record: phases as they were carried out, naming the files of the day"}, true
+		}
 		if !known {
 			t.Errorf("%s is tracked and this test does not know what kind of document "+
 				"it is.\nAdd it to documentClass: true if it describes the system as it "+
