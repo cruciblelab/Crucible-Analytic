@@ -89,6 +89,8 @@ var configFileLabels = map[string]configFileLabel{
 		"Yalnız full modda kullanılır. Dosya sistemindedir; yenilemesi kök yetkisi ister."},
 	"collector.storage.timescale_dsn": {"Veritabanı bağlantısı",
 		"Bağlantı dizesi parola taşır. Varlığı burada görünür, değeri hiçbir zaman gösterilmez."},
+	"collector.retention.days": {"Saklama süresi (gün)",
+		"Bu sitenin trafik kayıtları kaç gün tutulur. Yalnız sunucudaki dosyadan değişir."},
 	"collector.logging.dir": {"Günlük dizini",
 		"Bu collector'ın kayıt ağacının kökü. Dizin ve izinleri sunucuda oluşturulur."},
 

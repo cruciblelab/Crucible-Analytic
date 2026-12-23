@@ -3,6 +3,8 @@ package heartbeat
 import (
 	"context"
 	"encoding/json"
+	"slices"
+	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -38,6 +40,66 @@ func (c ConfigReport) Key() string { return RowKey(c.Service, c.Instance) }
 // returns the rows with empty reports rather than an error: the wizard
 // then says "not reported", which is true.
 func ReadConfig(ctx context.Context, pool *pgxpool.Pool) ([]ConfigReport, error) {
+	beats, reports, err := readReports(ctx, pool)
+	if err != nil {
+		return nil, err
+	}
+	var out []ConfigReport
+	for _, b := range forgetSilent(forgetReplaced(beats)) {
+		out = append(out, ConfigReport{
+			Service: b.Service, Instance: b.Instance, BeatAt: b.BeatAt,
+			Report: reports[b.Key()],
+		})
+	}
+	return out, nil
+}
+
+// Retention is what one collector's row says about how long its site's
+// visits are kept.
+type Retention struct {
+	Site string
+	// Days is zero when the row does not say: a build older than the
+	// report, still running.
+	Days int
+	// Gone is a row silent for ForgetAfter: the site's visits are still in
+	// the table and its collector no longer looks after them.
+	Gone bool
+}
+
+// Retentions is what the other processes of the pool's own role say about
+// retention: every row of that role but the one of instance, the caller's.
+//
+// Rows that have been silent for long are here too, unlike in Read: a site
+// whose collector is gone still has its visits in the table, and the last
+// thing it said about them still holds.
+func Retentions(ctx context.Context, pool *pgxpool.Pool, instance string) ([]Retention, error) {
+	var role string
+	if err := pool.QueryRow(ctx, `SELECT current_user`).Scan(&role); err != nil {
+		return nil, err
+	}
+	beats, reports, err := readReports(ctx, pool)
+	if err != nil {
+		return nil, err
+	}
+	beats = forgetReplaced(beats)
+	here := map[string]bool{}
+	for _, b := range forgetSilent(slices.Clone(beats)) {
+		here[b.Key()] = true
+	}
+	var out []Retention
+	for _, b := range beats {
+		if b.Service != role || b.Instance == instance {
+			continue
+		}
+		// A figure that will not parse is one that was not given.
+		days, _ := strconv.Atoi(reports[b.Key()].Values[configreport.KeyRetentionDays])
+		out = append(out, Retention{Site: b.Instance, Days: days, Gone: !here[b.Key()]})
+	}
+	return out, nil
+}
+
+// readReports is every row with what it reports, by the row's key.
+func readReports(ctx context.Context, pool *pgxpool.Pool) ([]Beat, map[string]configreport.Report, error) {
 	column := `'{}'::jsonb`
 	if has, err := schemaver.HasColumn(ctx, pool, "service_heartbeat", configColumn); err == nil && has {
 		column = configColumn
@@ -47,7 +109,7 @@ func ReadConfig(ctx context.Context, pool *pgxpool.Pool) ([]ConfigReport, error)
 		FROM service_heartbeat
 		ORDER BY beat_at DESC`)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer rows.Close()
 
@@ -61,7 +123,7 @@ func ReadConfig(ctx context.Context, pool *pgxpool.Pool) ([]ConfigReport, error)
 			raw []byte
 		)
 		if err := rows.Scan(&b.Service, &b.StartedAt, &b.BeatAt, &raw); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		key := b.Service
 		b.Service, b.Instance = SplitKey(b.Service)
@@ -76,14 +138,7 @@ func ReadConfig(ctx context.Context, pool *pgxpool.Pool) ([]ConfigReport, error)
 		beats = append(beats, b)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	var out []ConfigReport
-	for _, b := range forgetSilent(forgetReplaced(beats)) {
-		out = append(out, ConfigReport{
-			Service: b.Service, Instance: b.Instance, BeatAt: b.BeatAt,
-			Report: reports[b.Key()],
-		})
-	}
-	return out, nil
+	return beats, reports, nil
 }

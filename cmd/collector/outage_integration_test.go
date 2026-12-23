@@ -174,3 +174,62 @@ func TestASchemaThatIsBehindIsWaitedFor(t *testing.T) {
 	}
 	eventually(t, p, "rows", 1, count(t, db, `SELECT count(*) FROM traffic_snapshots`))
 }
+
+// Two sites on one database, this one keeping its visits for 30 days and
+// the other for a year. The table's policy drops chunks with both sites'
+// rows in them, so a collector that set it to its own figure deleted the
+// other customer's visits. A third site's collector is gone; what it last
+// said about its visits still holds. What this collector said before its
+// file was shortened does not, and neither does another program's row.
+func TestAShorterRetentionLeavesTheOtherSitesVisits(t *testing.T) {
+	ctx := context.Background()
+	// This suite's database is its own; the lock is the rule for every
+	// test that writes this table (internal/invariants).
+	testdb.Lock(t, testdb.Admin(t), testdb.HeartbeatLock)
+	db := installedDatabase(t, "ca_collector_retention")
+	for _, sql := range []string{
+		`INSERT INTO service_heartbeat (service, version, started_at, beat_at, config) VALUES
+			('collector@uzun', 'x', now() - interval '1 day', now(),
+			 '{"program": "collector", "values": {"retention.days": "365"}}'),
+			('collector@gitti', 'x', now() - interval '99 days', now() - interval '50 days',
+			 '{"program": "collector", "values": {"retention.days": "45"}}'),
+			('collector@process-test', 'x', now() - interval '1 day', now() - interval '1 minute',
+			 '{"program": "collector", "values": {"retention.days": "700"}}'),
+			('beacon_writer', 'x', now() - interval '1 day', now(), '{}')`,
+		`SELECT add_retention_policy('traffic_snapshots', interval '730 days')`,
+		`INSERT INTO traffic_snapshots (time, ip, site_id, ja4, prev_window_count, curr_window_count, request_rate, bot_score)
+			SELECT now() - make_interval(days => d), '203.0.113.0', s, 't13d', 0, 1, 1, 0
+			FROM unnest(ARRAY[2, 40, 60]) d, unnest(ARRAY['process-test', 'uzun', 'gitti']) s`,
+	} {
+		if _, err := db.Exec(ctx, sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	database, listen := testdb.NewGate(t), freeAddr(t)
+	database.Open()
+	p := startCollector(t, listen, site(t), "postgres://collector:collector@"+database.Addr+"/ca_collector_retention",
+		"[retention]\ndays = 30\n")
+
+	old := func(name string) func() int {
+		return count(t, db, `SELECT count(*) FROM traffic_snapshots WHERE time < now() - interval '1 day' AND site_id = '`+name+`'`)
+	}
+	eventually(t, p, "the site that keeps 30 days", 1, old("process-test"))
+	eventually(t, p, "the site that kept 45 days and is gone", 2, old("gitti"))
+	eventually(t, p, "the table's policy, in days", 365, count(t, db, `
+		SELECT COALESCE(sum(extract(epoch FROM (config->>'drop_after')::interval) / 86400), 0)::int
+		FROM timescaledb_information.jobs
+		WHERE proc_name = 'policy_retention' AND hypertable_name = 'traffic_snapshots'`))
+	// What the policy's own schedule would do a moment later.
+	if _, err := db.Exec(ctx, `DO $$ DECLARE j integer; BEGIN
+		SELECT job_id INTO STRICT j FROM timescaledb_information.jobs
+		WHERE proc_name = 'policy_retention' AND hypertable_name = 'traffic_snapshots';
+		CALL run_job(j); END $$`); err != nil {
+		t.Fatal(err)
+	}
+	if n := old("uzun")(); n != 3 {
+		t.Errorf("%d of 3 visits are left of the site that keeps a year", n)
+	}
+	// And it tells the others its own figure.
+	eventually(t, p, "its own 30 days in its row", 1, count(t, db, `SELECT count(*) FROM service_heartbeat
+		WHERE service = 'collector@process-test' AND config->'values'->>'retention.days' = '30'`))
+}

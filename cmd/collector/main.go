@@ -243,10 +243,7 @@ func main() {
 		Logger:     logger,
 		// What this process loaded, for the setup wizard (PLAN §W4,
 		// item 5): the non-secret keys internal/configreport lists.
-		Config: func() configreport.Report {
-			return configreport.Report{Program: configreport.Collector,
-				Values: configreport.Values(configreport.Collector, cfg)}
-		},
+		Config: func() configreport.Report { return report(cfg) },
 		Counters: func() map[string]int64 {
 			written, failed := writer.Counters()
 			return map[string]int64{
@@ -406,14 +403,21 @@ func main() {
 		// deployment at all.
 		sketch := storage.NewSketch(writer.Pool())
 		apply := func() {
-			report, err := manager.Apply(ctx, retention.Policy{Days: cfg.Retention.Resolved()})
+			report, err := applyRetention(ctx, manager, writer.Pool(), cfg.SiteID, cfg.Retention.Resolved())
 			if err != nil {
 				logger.Warn("retention: could not apply", "err", err, logging.In(logging.CategoryError))
 				return
 			}
 			if report.PolicyChanged {
+				// The two differ when another site on this database keeps
+				// its visits longer.
 				logger.Info("retention policy changed", "table", string(report.Table),
-					"from_days", report.PreviousDays, "to_days", report.PolicyDays)
+					"from_days", report.PreviousDays, "to_days", report.PolicyDays,
+					"this_site_days", cfg.Retention.Resolved())
+			}
+			if rows := report.Rows(); rows > 0 {
+				logger.Info("retention: trimmed sites keeping less than the table",
+					"rows", rows, "sites", len(report.SiteRows))
 			}
 			if days, wanted := cfg.Retention.CompressionWanted(); wanted {
 				manager.LogApply(ctx, logger, days, cfg.Retention.Resolved())

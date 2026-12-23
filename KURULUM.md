@@ -2156,9 +2156,12 @@ gider (ölçüldü: 90'dan 30'a inince 60 günlük kayıt beş saniyede
 silinmişti) ve yalnız yedekten döner. Uzatmak silinmiş olanı geri
 getirmez.
 
-**Aynı makinedeki collector'ların `days` değeri aynı olmalı.** Hepsi aynı
-tabloya yazar ve tablonun tek bir süresi vardır: farklı yazarsanız kısa
-olan, öbür sitenin kayıtlarını da siler.
+**Aynı makinedeki collector'ların `days` değeri farklı olabilir.** Hepsi
+aynı tabloya yazar: tablo en uzun süreyi isteyen siteye göre tutar, her
+collector kendi sitesinin fazlasını satır satır siler. Bunun için
+birbirlerinin süresini kalp atışı satırından okurlar. Kaldırdığınız bir
+sitenin kayıtları, collector'ının son bildirdiği süre kadar kalır.
+v0.24.0+L4 ve öncesinde kısa olan, öbür sitenin kayıtlarını da siliyordu.
 
 **Tavan 730 gün** (2 yıl), eskiden 3650'di. Sebep: on yıl "sakla" ile
 "sonsuza kadar sakla" arasındaki farkın kaybolduğu nokta olarak

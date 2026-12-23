@@ -204,8 +204,8 @@ known_bot_asns = []      # e.g. [16509] (AWS) - example only, not a recommendati
 # Shortening it deletes: what is already older than the new figure is gone
 # seconds after the restart, and does not come back.
 #
-# Every collector writing to one database needs the same figure. They
-# share the table, and the shorter one deletes the other site's rows too.
+# Collectors writing to one database may differ: the table is kept as long
+# as the site that keeps longest, and each removes its own site's older rows.
 [retention]
 # 90 days, the read API's maximum range. Outside 1..730 the collector
 # refuses to start rather than guess what was meant.

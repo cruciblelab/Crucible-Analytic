@@ -77,6 +77,13 @@ const (
 	SourceFile  = "file"
 )
 
+// KeyRetentionDays is how long a collector keeps its site's visits. Not
+// only shown: the other collectors of the same database read it, because
+// they share the table and a chunk of it holds every site's rows
+// (heartbeat.Retentions). The process reports the figure it applies, so
+// the default is there for a file that names none.
+const KeyRetentionDays = "retention.days"
+
 // Entry is one key a program may report.
 type Entry struct {
 	Program string
@@ -104,6 +111,7 @@ var Entries = []Entry{
 	{Program: Collector, Key: "network.backend_addr"},
 	{Program: Collector, Key: "tls.cert_file"},
 	{Program: Collector, Key: "storage.timescale_dsn", Secret: true},
+	{Program: Collector, Key: KeyRetentionDays},
 	{Program: Collector, Key: "logging.dir"},
 
 	{Program: Beacon, Key: "listen_addr"},
