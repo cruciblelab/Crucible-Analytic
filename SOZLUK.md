@@ -79,8 +79,8 @@ dosyasını okur, ve o dosya kurulumdaki tek DDL yetkili DSN'i taşır.
 Taşıdığı şemanın parmak izi isteğinkiyle uyuşmazsa **reddeder**: eski
 bir upgrader, yeni bir panelin istediği göçü uygulamaz.
 
-**releasesign** (`cmd/releasesign`, `internal/releasesign`) — Bakımcının
-aleti, ve **pakete girmeyen tek binary**.
+**releasesign** (`cmd/releasesign`, `internal/releasesign`) — Bakımcı
+onunla imzalar, paketi indiren onunla doğrular; bu yüzden pakette.
 Sürüm paketinin `SHA256SUMS` dosyasını Ed25519 ile imzalar, imza
 anahtarı üretir, ve bir paketi doğrular.
 

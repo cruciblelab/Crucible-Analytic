@@ -131,6 +131,10 @@ func TestThePackageCarriesWhatAnInstallNeeds(t *testing.T) {
 	for _, want := range []string{
 		"bin/collector", "bin/beacon", "bin/analytics-api", "bin/panel", "bin/devpass",
 		"bin/upgrader",
+		// The check a person runs before trusting any of the above.
+		"bin/releasesign",
+		// Which version this is, inside the signature.
+		"VERSION",
 		"schema/01-panel.sql", "schema/02-storage.sql",
 		"schema/03-beacon.sql", "schema/04-asnlookup.sql",
 		"schema/05-heartbeat.sql", "schema/06-retention.sql",
@@ -235,12 +239,10 @@ func TestThePackageCarriesWhatAnInstallNeeds(t *testing.T) {
 // It is not a free pass in either direction: a name here that turns up
 // in the package fails too, so "excluded" cannot quietly become
 // "shipped anyway".
-var notShipped = map[string]string{
-	"releasesign": "the signing tool. It is how a release is made, not part of one, " +
-		"and the capability it represents belongs to whoever holds the key. " +
-		"Shipping it would be harmless - it cannot sign without CA_RELEASE_KEY - " +
-		"and it would still be the wrong signal in a customer's bin directory",
-}
+//
+// Empty since releasesign went into the package: the person who downloads
+// one had no way to check its signature without a source tree.
+var notShipped = map[string]string{}
 
 func TestEveryPackagedBinaryReportsItsVersion(t *testing.T) {
 	const version = "v0.0.0-stamp"
@@ -259,8 +261,8 @@ func TestEveryPackagedBinaryReportsItsVersion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(packaged) < 6 {
-		t.Fatalf("the package holds %d binaries; this project builds six, so either "+
+	if len(packaged) < 7 {
+		t.Fatalf("the package holds %d binaries; this project builds seven, so either "+
 			"build.sh dropped some or this test is looking in the wrong place",
 			len(packaged))
 	}

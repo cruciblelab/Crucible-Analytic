@@ -496,15 +496,61 @@ gömülü.
 
 ## 3. Derleme
 
-**Kolay yol: hazır paketi kullanın.** Elinizde bir sürüm paketi varsa bu
-bölümü atlayın — binary'ler, şemalar, systemd birimleri ve örnek
-yapılandırmalar içinde. Açtıktan sonra ilk iş bütünlüğünü doğrulamak:
+**Kolay yol: hazır paketi kullanın.** Elinizde bir sürüm paketi varsa
+derlemeyin — binary'ler, şemalar, systemd birimleri ve örnek
+yapılandırmalar içinde. Açtıktan sonra ilk iş onu doğrulamak:
+
+### Paketi doğrulamak
+
+İki ayrı soru var ve ikisi karışıyor. **"Dosyalar bozulmuş mu"** sorusunu
+`sha256sum -c SHA256SUMS` cevaplar. **"Bunu biz mi yaptık"** sorusunu
+cevaplamaz: liste paketin içinde gelir, yani paketi değiştiren biri
+listeyi de değiştirebilir. Onu cevaplayan imzadır, ve imza ancak
+**paketten gelmeyen iki şeyle** bakılırsa bir şey kanıtlar:
+
+- **açık anahtar** — sürüm sayfasından alın, paketin içinden değil;
+- **imzaya bakan program** — aşağıdaki komutlar sunucunuzun kendi
+  `openssl`'ini kullanır (3.0 veya üstü; Ubuntu 22.04 ve Debian 12'den
+  beri öyle). Paketin içindeki `verify.sh` ve `releasesign` de paketle
+  birlikte değiştirilebilirdi.
+
+Paketi açtığınız dizinde, `ANAHTAR` yerine açık anahtarı yazarak:
 
 ```bash
-tar xzf crucible-analytic-*.tar.gz
-cd crucible-analytic-*/
-sha256sum -c SHA256SUMS
+ANAHTAR=...   # sürüm sayfasındaki 64 karakterlik açık anahtar
+GECICI=$(mktemp -d)
+
+# 1. Listeyi biz mi imzaladık?  "Signature Verified Successfully" yazmalı.
+printf "$(printf '302a300506032b6570032100%s' "$ANAHTAR" | sed 's/../\\x&/g')" > "$GECICI/anahtar.der"
+{ printf 'crucible-analytic/release-sums/v1\n'; cat SHA256SUMS; } > "$GECICI/liste"
+openssl pkeyutl -verify -pubin -keyform DER -inkey "$GECICI/anahtar.der" \
+  -rawin -in "$GECICI/liste" -sigfile SHA256SUMS.sig || echo "DURUN: bu paket bizim değil"
+
+# 2. Dosyalar o listedekiler mi?  Hiçbir satır basmamalı.
+sha256sum --quiet -c SHA256SUMS || echo "DURUN: bir dosya listedekinden farklı"
+
+# 3. Listede olmayan bir dosya var mı, sürüm istediğiniz sürüm mü?
+CA_RELEASE_PUBKEY=$ANAHTAR ./release/verify.sh .
 ```
+
+Üçüncü komut paketin kendi betiğidir ve o ana kadar güvenilir olmuştur:
+`release/verify.sh` listede, liste imzalı, dosya listeyle aynı. Listede
+olmayan bir dosyayı ilk iki komut **görmez**, ve `install.sh` `bin/`
+altında ne bulursa kurar — o yüzden üçü de gerekir. Son satırda sürümü
+ve `signed and verified` ibaresini okuyun; sürüm, imzanın içindeki
+`VERSION` dosyasından gelir, dizinin adından değil.
+
+**`v0.24.0+L4` ve öncesindeki paketler** sürümünü imzanın içinde
+söylemiyor. Yeni `verify.sh` ve panelin güncelleme düğmesi onları bu
+yüzden reddeder: eski bir paket yeni bir sürümün adıyla sunulsa ayırt
+edilemezdi. Böyle bir paketi kurmanız gerekirse ilk iki komut yine
+geçerlidir; paketin gerçekten o sürüm olduğunu ise yalnız onu nereden
+aldığınız söyler, ve kurulum elle yapılır.
+
+**Anahtarsız bir paket** (kendi derlediğiniz, imza dosyası olmayan) için
+yalnız ikinci komut anlamlıdır.
+
+### Kendiniz paketlemek
 
 Kendiniz paketlemek isterseniz, deponun kökünde:
 
@@ -2796,10 +2842,15 @@ bu yüzden var olan bir `.env`'i ezmeyi reddediyor.
 ### Elle kurulum: dört adım
 
 ```bash
-# 1. Yeni paketi açın ve bütünlüğünü doğrulayın
-tar xzf crucible-analytic-v0.20.0.tar.gz
-cd crucible-analytic-v0.20.0/
-sha256sum -c SHA256SUMS
+# 1. Yeni paketi açın ve kurulu sürümün aracıyla doğrulayın: elinizdeki
+#    releasesign bu paketten gelmedi, yani cevabı bir kanıttır.
+#    Kurulu sürüm v0.24.0+L4 veya öncesiyse o araç yoktur; Bölüm 3'teki
+#    openssl komutlarını kullanın.
+tar xzf crucible-analytic-v0.25.0-linux-amd64.tar.gz
+cd crucible-analytic-v0.25.0/
+export CA_RELEASE_PUBKEY=...   # sürüm sayfasındaki açık anahtar
+/opt/crucible-analytic/bin/releasesign -verify SHA256SUMS &&
+  sha256sum --quiet -c SHA256SUMS && ./release/verify.sh .
 
 # 2. install.sh'ı tekrar çalıştırın.
 #    Rolleri ve veritabanını olduğu gibi bırakır, yapılandırmaya

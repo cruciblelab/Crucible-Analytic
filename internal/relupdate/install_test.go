@@ -36,14 +36,14 @@ func itoa(n int) string {
 	return string(rune('0' + n))
 }
 
-// aPackage builds an unpacked tree with the named binaries.
-func aPackage(t *testing.T, says string, exit int, names ...string) string {
+// aPackage builds an unpacked package with the named binaries.
+func aPackage(t *testing.T, says string, exit int, names ...string) Package {
 	t.Helper()
-	root := t.TempDir()
+	pkg := Package{Root: t.TempDir(), Binaries: names}
 	for _, n := range names {
-		writeBinary(t, filepath.Join(root, "bin"), n, says, exit)
+		writeBinary(t, filepath.Join(pkg.Root, "bin"), n, says, exit)
 	}
-	return root
+	return pkg
 }
 
 // anInstallation builds a prefix that already has binaries in it.
@@ -69,9 +69,9 @@ func run(t *testing.T, path string) string {
 // rollbacks below mean something.
 func TestAGoodPackageReplacesTheBinaries(t *testing.T) {
 	prefix := anInstallation(t, "eski", "panel", "collector")
-	root := aPackage(t, "yeni", 0, "panel", "collector")
+	pkg := aPackage(t, "yeni", 0, "panel", "collector")
 
-	res, err := Installer{Prefix: prefix}.Install(context.Background(), root)
+	res, err := Installer{Prefix: prefix}.Install(context.Background(), pkg)
 	if err != nil {
 		t.Fatalf("a good package was refused: %v", err)
 	}
@@ -110,12 +110,12 @@ func TestAGoodPackageReplacesTheBinaries(t *testing.T) {
 // because it only runs when something else already failed.
 func TestABinaryThatDoesNotRunIsRefusedBeforeAnythingIsTouched(t *testing.T) {
 	prefix := anInstallation(t, "eski", "panel", "collector")
-	root := aPackage(t, "yeni", 0, "panel")
+	pkg := aPackage(t, "yeni", 0, "panel", "collector")
 	// One of the two does not run: the shape of a package for the wrong
 	// architecture, where every file is present and one cannot execute.
-	writeBinary(t, filepath.Join(root, "bin"), "collector", "exec format error", 1)
+	writeBinary(t, filepath.Join(pkg.Root, "bin"), "collector", "exec format error", 1)
 
-	res, err := Installer{Prefix: prefix}.Install(context.Background(), root)
+	res, err := Installer{Prefix: prefix}.Install(context.Background(), pkg)
 	if err == nil {
 		t.Fatal("a package with a binary that does not run was installed")
 	}
@@ -144,11 +144,11 @@ func TestABinaryThatDoesNotRunIsRefusedBeforeAnythingIsTouched(t *testing.T) {
 // investigation twice.
 func TestEveryBinaryIsNamedRatherThanTheFirstOne(t *testing.T) {
 	prefix := anInstallation(t, "eski", "panel", "collector", "beacon")
-	root := aPackage(t, "yeni", 0, "panel")
-	writeBinary(t, filepath.Join(root, "bin"), "collector", "bozuk", 1)
-	writeBinary(t, filepath.Join(root, "bin"), "beacon", "bozuk", 1)
+	pkg := aPackage(t, "yeni", 0, "panel", "collector", "beacon")
+	writeBinary(t, filepath.Join(pkg.Root, "bin"), "collector", "bozuk", 1)
+	writeBinary(t, filepath.Join(pkg.Root, "bin"), "beacon", "bozuk", 1)
 
-	_, err := Installer{Prefix: prefix}.Install(context.Background(), root)
+	_, err := Installer{Prefix: prefix}.Install(context.Background(), pkg)
 	if err == nil {
 		t.Fatal("this was installed")
 	}
@@ -167,7 +167,7 @@ func TestEveryBinaryIsNamedRatherThanTheFirstOne(t *testing.T) {
 // lives.
 func TestAFailureAfterTheFirstRenamePutsEverythingBack(t *testing.T) {
 	prefix := anInstallation(t, "eski", "panel", "collector")
-	root := aPackage(t, "yeni", 0, "panel", "collector")
+	pkg := aPackage(t, "yeni", 0, "panel", "collector")
 	binDir := filepath.Join(prefix, "bin")
 
 	in := Installer{
@@ -180,7 +180,7 @@ func TestAFailureAfterTheFirstRenamePutsEverythingBack(t *testing.T) {
 		},
 	}
 
-	res, err := in.Install(context.Background(), root)
+	res, err := in.Install(context.Background(), pkg)
 	if err == nil {
 		t.Fatal("a binary that fails after installation was accepted")
 	}
@@ -210,7 +210,7 @@ func TestAFailureAfterTheFirstRenamePutsEverythingBack(t *testing.T) {
 // version that was never installed, sitting where a unit might name it.
 func TestABinaryThisReleaseAddsIsRemovedOnRollback(t *testing.T) {
 	prefix := anInstallation(t, "eski", "panel")
-	root := aPackage(t, "yeni", 0, "panel", "yeni-servis")
+	pkg := aPackage(t, "yeni", 0, "panel", "yeni-servis")
 	binDir := filepath.Join(prefix, "bin")
 
 	in := Installer{
@@ -222,7 +222,7 @@ func TestABinaryThisReleaseAddsIsRemovedOnRollback(t *testing.T) {
 			return nil
 		},
 	}
-	if _, err := in.Install(context.Background(), root); err == nil {
+	if _, err := in.Install(context.Background(), pkg); err == nil {
 		t.Fatal("this was accepted")
 	}
 
@@ -244,9 +244,9 @@ func TestABinaryThisReleaseAddsIsRemovedOnRollback(t *testing.T) {
 // with the site possibly down.
 func TestThePreviousBinariesAreKeptOnTheSameFilesystem(t *testing.T) {
 	prefix := anInstallation(t, "eski", "panel")
-	root := aPackage(t, "yeni", 0, "panel")
+	pkg := aPackage(t, "yeni", 0, "panel")
 
-	if _, err := (Installer{Prefix: prefix}).Install(context.Background(), root); err != nil {
+	if _, err := (Installer{Prefix: prefix}).Install(context.Background(), pkg); err != nil {
 		t.Fatal(err)
 	}
 
@@ -280,7 +280,7 @@ func TestThePreviousBinariesAreKeptOnTheSameFilesystem(t *testing.T) {
 // So the install stands and the message says what a person has to do.
 func TestARestartFailureDoesNotRollBack(t *testing.T) {
 	prefix := anInstallation(t, "eski", "panel")
-	root := aPackage(t, "yeni", 0, "panel")
+	pkg := aPackage(t, "yeni", 0, "panel")
 
 	in := Installer{
 		Prefix: prefix,
@@ -288,7 +288,7 @@ func TestARestartFailureDoesNotRollBack(t *testing.T) {
 			return nil, errors.New("systemctl: access denied")
 		},
 	}
-	res, err := in.Install(context.Background(), root)
+	res, err := in.Install(context.Background(), pkg)
 	if err == nil {
 		t.Fatal("a failed restart was reported as a clean success")
 	}
@@ -313,9 +313,9 @@ func TestARestartFailureDoesNotRollBack(t *testing.T) {
 // it is not held at all.
 func TestNothingIsRestartedUnlessSomebodyGrantedIt(t *testing.T) {
 	prefix := anInstallation(t, "eski", "panel")
-	root := aPackage(t, "yeni", 0, "panel")
+	pkg := aPackage(t, "yeni", 0, "panel")
 
-	res, err := Installer{Prefix: prefix}.Install(context.Background(), root)
+	res, err := Installer{Prefix: prefix}.Install(context.Background(), pkg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -325,15 +325,20 @@ func TestNothingIsRestartedUnlessSomebodyGrantedIt(t *testing.T) {
 }
 
 // TestAPackageWithNoBinariesIsRefused.
+//
+// Including one whose bin/ holds a file the signed list did not name: the
+// list is empty of binaries, so there is nothing of ours to install.
 func TestAPackageWithNoBinariesIsRefused(t *testing.T) {
 	prefix := anInstallation(t, "eski", "panel")
 
-	for what, root := range map[string]string{
-		"no bin directory": t.TempDir(),
-		"an empty one":     emptyBin(t),
+	unlisted := aPackage(t, "yabanci", 0, "panel")
+	unlisted.Binaries = nil
+	for what, pkg := range map[string]Package{
+		"no bin directory":           {Root: t.TempDir()},
+		"a binary the list left out": unlisted,
 	} {
 		t.Run(what, func(t *testing.T) {
-			_, err := Installer{Prefix: prefix}.Install(context.Background(), root)
+			_, err := Installer{Prefix: prefix}.Install(context.Background(), pkg)
 			if !errors.Is(err, ErrNoBinaries) {
 				t.Fatalf("answered %v, want ErrNoBinaries", err)
 			}
@@ -344,13 +349,35 @@ func TestAPackageWithNoBinariesIsRefused(t *testing.T) {
 	}
 }
 
-func emptyBin(t *testing.T) string {
-	t.Helper()
-	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, "bin"), 0o755); err != nil {
+// TestOnlyNamesFromTheSignedListAreRunOrInstalled.
+//
+// The installer used to list the package's bin/ and run every file it
+// found with -version before copying it into the directory the services
+// start from. Fetch refuses a package holding such a file now; this holds
+// the installer to the list anyway, because the file only has to appear
+// between the two.
+func TestOnlyNamesFromTheSignedListAreRunOrInstalled(t *testing.T) {
+	prefix := anInstallation(t, "eski", "panel")
+	pkg := aPackage(t, "yeni", 0, "panel")
+	ran := filepath.Join(t.TempDir(), "ran")
+	if err := os.WriteFile(filepath.Join(pkg.Root, "bin", "sneaky"),
+		[]byte("#!/bin/sh\ntouch "+ran+"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	return root
+
+	res, err := Installer{Prefix: prefix}.Install(context.Background(), pkg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Installed) != 1 || res.Installed[0] != "panel" {
+		t.Errorf("installed %v, want only panel", res.Installed)
+	}
+	if _, err := os.Stat(ran); err == nil {
+		t.Error("a file the signed list does not name was executed")
+	}
+	if _, err := os.Stat(filepath.Join(prefix, "bin", "sneaky")); err == nil {
+		t.Error("a file the signed list does not name was installed")
+	}
 }
 
 // TestTheVersionCheckReportsWhatTheBinarySaid.

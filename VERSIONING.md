@@ -188,7 +188,7 @@ ve sürüm notunda **KIRICI** diye işaretleniyor.
    git push origin v0.22.0
    ```
 4. `release/build.sh` gerisini yapıyor: `git describe --tags` etiketi
-   bulur, altı binary'ye `-X main.version` ile basar, paketi
+   bulur, yedi binary'ye `-X main.version` ile basar, paketi
    `crucible-analytic-v0.9.0+L3` diye adlandırır ve SHA256SUMS üretir.
 
 Dördüncü adım için hiçbir şey yazılmadı — altyapı G2'den beri hazırdı ve

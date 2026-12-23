@@ -9,11 +9,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/url"
 	"os"
 	"path"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -35,13 +37,20 @@ import (
 //  3. Unpack, refusing any entry that would write outside that
 //     directory or that is not a plain file or directory.
 //  4. Verify the signature over SHA256SUMS.
-//  5. Verify every file against SHA256SUMS.
-//  6. Only then does the caller install anything.
+//  5. Verify every file against SHA256SUMS, and refuse a file the list
+//     does not name.
+//  6. Compare the version the signed content carries with the one that
+//     was asked for.
+//  7. Only then does the caller install anything, and only names that
+//     were on the list.
 //
-// Steps 4 and 5 are both needed and neither implies the other. The
-// signature says we wrote the list; the list says the files match it. A
-// package with a valid signature over a list that does not describe its
-// own files is a package somebody assembled from two of ours.
+// Steps 4 to 6 are all needed and none implies another. The signature
+// says we wrote the list; the list says the files match it. A package
+// with a valid signature over a list that does not describe its own files
+// is a package somebody assembled from two of ours - and a file the list
+// does not mention is a file nobody signed, however well everything
+// around it verifies. The version is the last one because a signature
+// has no address in it: v0.9.0 verifies at v0.24.0's URL.
 
 const (
 	// maxPackage is the largest package this will download.
@@ -62,6 +71,17 @@ const (
 	// carries about forty.
 	maxEntries = 4096
 )
+
+// VersionFile is the member that says which version a package is.
+//
+// It exists because nothing else inside the signature did. The version
+// was in the archive's name, in its top-level directory's name and in the
+// address - all three chosen by whoever serves the file - so an old
+// release of ours, renamed, installed as a new one.
+//
+// Written by release/build.sh before the checksums, so it is on the list
+// and under the signature like every other file.
+const VersionFile = "VERSION"
 
 // ErrNotConfigured means this deployment has no [release] section.
 var ErrNotConfigured = errors.New("relupdate: no release source is configured")
@@ -142,81 +162,109 @@ func (s Source) client() *http.Client {
 	return &http.Client{Timeout: 10 * time.Minute}
 }
 
-// Fetch downloads a version into dir and returns the unpacked root.
+// Package is an unpacked release that has been checked.
+//
+// Fetch is what makes one. The names are carried from the signed list
+// rather than read back off the disk by whoever installs: "what is in
+// that directory" and "what did we sign" are the same question only for
+// as long as nothing else is in the directory.
+type Package struct {
+	// Root is the unpacked top-level directory.
+	Root string
+	// Binaries are the files directly under bin/ that the signed list
+	// names, sorted.
+	Binaries []string
+}
+
+// Fetch downloads a version into dir and returns the unpacked, checked
+// package.
 //
 // dir is emptied of nothing and created if absent; the caller owns it
 // and is expected to hand over a fresh temporary directory, because
 // everything written here is untrusted until the last step returns.
-func (s Source) Fetch(ctx context.Context, version, dir string) (string, error) {
+func (s Source) Fetch(ctx context.Context, version, dir string) (Package, error) {
 	if !s.PublicKey.IsSet() {
 		// Before the download rather than after: a deployment with no
 		// key cannot install anything, and spending ten minutes and 40
 		// megabytes to discover that is a worse way to say so.
-		return "", fmt.Errorf("%w (no public key)", ErrNotConfigured)
+		return Package{}, fmt.Errorf("%w (no public key)", ErrNotConfigured)
 	}
 
 	addr, err := s.PackageURL(version)
 	if err != nil {
-		return "", err
+		return Package{}, err
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, addr, nil)
 	if err != nil {
-		return "", fmt.Errorf("relupdate: request: %w", err)
+		return Package{}, fmt.Errorf("relupdate: request: %w", err)
 	}
 	resp, err := s.client().Do(req)
 	if err != nil {
-		return "", fmt.Errorf("relupdate: fetching %s: %w", addr, err)
+		return Package{}, fmt.Errorf("relupdate: fetching %s: %w", addr, err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		// The address is in the message. An operator reading "404" with
 		// no address cannot tell a wrong base_url from a version that
 		// was never published, and those have different fixes.
-		return "", fmt.Errorf("relupdate: %s answered %s", addr, resp.Status)
+		return Package{}, fmt.Errorf("relupdate: %s answered %s", addr, resp.Status)
 	}
 
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return "", err
+		return Package{}, err
 	}
 	root, err := unpack(io.LimitReader(resp.Body, maxPackage+1), dir)
 	if err != nil {
-		return "", err
+		return Package{}, err
 	}
-	if err := s.verify(root); err != nil {
-		return "", err
-	}
-	return root, nil
+	return s.verify(root, version)
 }
 
-// verify is steps 4 and 5: our signature over the list, then the list
-// over the files.
-func (s Source) verify(root string) error {
-	sums, err := os.ReadFile(filepath.Join(root, "SHA256SUMS"))
+// verify is steps 4 to 6: our signature over the list, the list over the
+// files, and the signed version against the one that was asked for.
+func (s Source) verify(root, version string) (Package, error) {
+	sums, err := os.ReadFile(filepath.Join(root, sumsName))
 	if err != nil {
-		return fmt.Errorf("relupdate: the package carries no SHA256SUMS: %w", err)
+		return Package{}, fmt.Errorf("relupdate: the package carries no SHA256SUMS: %w", err)
 	}
-	sig, err := os.ReadFile(filepath.Join(root, "SHA256SUMS.sig"))
+	sig, err := os.ReadFile(filepath.Join(root, sigName))
 	if err != nil {
 		// Its own message. "Unsigned" and "wrongly signed" are different
 		// problems: the first is usually a package built without a key,
 		// the second is one somebody changed.
-		return fmt.Errorf("relupdate: the package is unsigned: %w", err)
+		return Package{}, fmt.Errorf("relupdate: the package is unsigned: %w", err)
 	}
 	if err := s.PublicKey.Verify(sums, sig); err != nil {
-		return fmt.Errorf("relupdate: %w", err)
+		return Package{}, fmt.Errorf("relupdate: %w", err)
 	}
-	return checkSums(root, string(sums))
+	listed, err := checkSums(root, string(sums))
+	if err != nil {
+		return Package{}, err
+	}
+	if err := checkNothingExtra(root, listed); err != nil {
+		return Package{}, err
+	}
+	if err := checkVersion(root, version, listed); err != nil {
+		return Package{}, err
+	}
+	return Package{Root: root, Binaries: binariesOn(listed)}, nil
 }
 
-// checkSums hashes every file the list names and compares.
+const (
+	sumsName = "SHA256SUMS"
+	sigName  = "SHA256SUMS.sig"
+)
+
+// checkSums hashes every file the list names, compares, and returns the
+// names, relative to root and slash-separated.
 //
 // Every line, and a missing file is a failure rather than a skip: a
 // package assembled from a signed list and half the files it describes
 // would otherwise install cleanly and leave a deployment with binaries
 // from two releases.
-func checkSums(root, sums string) error {
-	n := 0
+func checkSums(root, sums string) (map[string]bool, error) {
+	listed := map[string]bool{}
 	for _, line := range strings.Split(sums, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" {
@@ -224,7 +272,7 @@ func checkSums(root, sums string) error {
 		}
 		want, name, ok := strings.Cut(line, "  ")
 		if !ok {
-			return fmt.Errorf("relupdate: SHA256SUMS line %d is not a checksum line", n+1)
+			return nil, fmt.Errorf("relupdate: SHA256SUMS line %d is not a checksum line", len(listed)+1)
 		}
 		name = strings.TrimPrefix(strings.TrimSpace(name), "./")
 
@@ -235,23 +283,102 @@ func checkSums(root, sums string) error {
 		// independent.
 		clean, err := safeJoin(root, name)
 		if err != nil {
-			return fmt.Errorf("relupdate: SHA256SUMS names %q, which is not inside the package", name)
+			return nil, fmt.Errorf("relupdate: SHA256SUMS names %q, which is not inside the package", name)
 		}
 
 		got, err := hashFile(clean)
 		if err != nil {
-			return fmt.Errorf("relupdate: %s is named in SHA256SUMS and not in the package: %w", name, err)
+			return nil, fmt.Errorf("relupdate: %s is named in SHA256SUMS and not in the package: %w", name, err)
 		}
 		if got != strings.TrimSpace(want) {
-			return fmt.Errorf("relupdate: %s does not match SHA256SUMS", name)
+			return nil, fmt.Errorf("relupdate: %s does not match SHA256SUMS", name)
 		}
-		n++
+		rel, err := filepath.Rel(root, clean)
+		if err != nil {
+			return nil, err
+		}
+		listed[filepath.ToSlash(rel)] = true
 	}
-	if n == 0 {
+	if len(listed) == 0 {
 		// A signed empty list verifies perfectly and covers nothing.
-		return errors.New("relupdate: SHA256SUMS is empty, so it vouches for no file at all")
+		return nil, errors.New("relupdate: SHA256SUMS is empty, so it vouches for no file at all")
+	}
+	return listed, nil
+}
+
+// checkNothingExtra refuses a package that holds a file the signed list
+// does not name.
+//
+// The other direction of checkSums, and the one that was missing: every
+// listed file matched, and a file nobody listed was not looked at, run
+// with -version, and installed. The list and its signature are the two
+// exceptions - neither can be on the list.
+//
+// Links and special files are refused by unpack already. Asked again
+// here because this is the check the installer relies on, and it should
+// not be true only because of what another function did first.
+func checkNothingExtra(root string, listed map[string]bool) error {
+	return filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return fmt.Errorf("relupdate: reading the unpacked package: %w", err)
+		}
+		if d.IsDir() {
+			return nil
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		rel = filepath.ToSlash(rel)
+		if !d.Type().IsRegular() {
+			return fmt.Errorf("relupdate: the package holds %q, which is not a plain file", rel)
+		}
+		if listed[rel] || rel == sumsName || rel == sigName {
+			return nil
+		}
+		return fmt.Errorf("relupdate: the package holds %q, which the signed SHA256SUMS does not "+
+			"name. Everything we publish is on that list, so this file was added by somebody else",
+			rel)
+	})
+}
+
+// checkVersion holds the version inside the signature against the one
+// that was asked for.
+func checkVersion(root, want string, listed map[string]bool) error {
+	if !listed[VersionFile] {
+		return fmt.Errorf("relupdate: the package is signed and does not say which version it is: "+
+			"%s is not on its list. Packages up to and including v0.24.0+L4 are like this. An old "+
+			"one served under a new name cannot be told apart, so none of them is installed from "+
+			"the panel; to run one, install it by hand with its own release/install.sh", VersionFile)
+	}
+	body, err := os.ReadFile(filepath.Join(root, VersionFile))
+	if err != nil {
+		return fmt.Errorf("relupdate: %w", err)
+	}
+	got, ok := strings.CutPrefix(strings.TrimSpace(string(body)), "version: ")
+	if !ok {
+		return fmt.Errorf("relupdate: the package's %s file does not name a version", VersionFile)
+	}
+	if got != want {
+		return fmt.Errorf("relupdate: %s was asked for and the package at its address is %s. The "+
+			"signature is ours, so it is a real release - served under another version's name",
+			want, got)
 	}
 	return nil
+}
+
+// binariesOn picks the installable names out of the signed list: files
+// directly under bin/, dotfiles excepted.
+func binariesOn(listed map[string]bool) []string {
+	var out []string
+	for name := range listed {
+		dir, file := path.Split(name)
+		if dir == "bin/" && !strings.HasPrefix(file, ".") {
+			out = append(out, file)
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 func hashFile(path string) (string, error) {

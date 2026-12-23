@@ -59,8 +59,8 @@ import (
 // serving. Whether a restarted collector is healthy is a bigger question
 // than this file answers - see Installer.Restart.
 
-// ErrNoBinaries means the package had no bin/ directory, which a real
-// one always has.
+// ErrNoBinaries means the package's signed list names nothing under
+// bin/, which a real one always does.
 var ErrNoBinaries = errors.New("relupdate: the package carries no binaries")
 
 // Result is what happened, in the shape the queue records.
@@ -184,20 +184,20 @@ func (in Installer) Writable() error {
 	return os.Remove(name)
 }
 
-// Install replaces the binaries under Prefix with the ones in root/bin.
+// Install replaces the binaries under Prefix with the package's.
 //
-// root is the unpacked package, and it must be one Source.Fetch
-// returned: this function does no verification of its own, because a
-// second, weaker copy of the checks in fetch.go would be a second answer
-// to "is this ours" and the weaker answer is the one that would
-// eventually be consulted.
-func (in Installer) Install(ctx context.Context, root string) (Result, error) {
+// pkg must be one Source.Fetch returned: this function does no
+// verification of its own, because a second, weaker copy of the checks in
+// fetch.go would be a second answer to "is this ours" and the weaker
+// answer is the one that would eventually be consulted.
+//
+// What it does do is take the names from pkg and never list the
+// directory. It used to, and a file in bin/ that the signed list did not
+// name was therefore executed here and installed.
+func (in Installer) Install(ctx context.Context, pkg Package) (Result, error) {
 	var res Result
 
-	newBins, err := binariesIn(filepath.Join(root, "bin"))
-	if err != nil {
-		return res, err
-	}
+	root, newBins := pkg.Root, pkg.Binaries
 	if len(newBins) == 0 {
 		return res, ErrNoBinaries
 	}
@@ -429,26 +429,6 @@ func versionCheck(ctx context.Context, path string) error {
 		return fmt.Errorf("%w: %s", err, trimmed)
 	}
 	return nil
-}
-
-// binariesIn lists the executables in a directory.
-func binariesIn(dir string) ([]string, error) {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil, ErrNoBinaries
-		}
-		return nil, err
-	}
-	var out []string
-	for _, e := range entries {
-		if e.IsDir() || strings.HasPrefix(e.Name(), ".") {
-			continue
-		}
-		out = append(out, e.Name())
-	}
-	sort.Strings(out)
-	return out, nil
 }
 
 // Restore puts a checkpoint back.

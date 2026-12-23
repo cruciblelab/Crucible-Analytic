@@ -1,11 +1,14 @@
 // releasesign signs a release package, and makes the keys to do it.
 //
-// A maintainer's tool. It is not shipped in the package and no service
-// calls it - the customer's machine only ever verifies, and verification
-// lives in internal/releasesign where the upgrader can reach it.
+// Two people use it. A maintainer makes keys and signs; whoever downloads
+// a package checks one, which is why it ships in the package - the check
+// was a source checkout and a Go toolchain away from everybody it was
+// for. It signs nothing without CA_RELEASE_KEY, and no service calls it:
+// the upgrader verifies through internal/releasesign directly.
 //
 //	releasesign -keygen
 //	releasesign -sign dist/crucible-analytic-v0.20.0/SHA256SUMS
+//	CA_RELEASE_PUBKEY=... releasesign -verify SHA256SUMS
 //
 // # Why the key is read from the environment
 //
@@ -26,9 +29,13 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/cruciblelab/crucible-analytic/internal/buildinfo"
 	"github.com/cruciblelab/crucible-analytic/internal/releasesign"
 	"github.com/cruciblelab/crucible-analytic/internal/relupdate"
 )
+
+// version is set at build time; see release/build.sh.
+var version = ""
 
 func main() {
 	keygen := flag.Bool("keygen", false, "make a new signing key and print both halves")
@@ -36,7 +43,16 @@ func main() {
 	verify := flag.String("verify", "", "path to a SHA256SUMS to check against CA_RELEASE_PUBKEY")
 	manifest := flag.String("sign-manifest", "",
 		"path to a latest.txt to sign; writes latest.txt.sig beside it")
+	showVersion := flag.Bool("version", false, "print the build version and exit")
 	flag.Parse()
+
+	// Not only for support: the updater runs every binary in a package
+	// with -version before it installs any of them, and one that exits
+	// non-zero there has the whole package refused.
+	if *showVersion {
+		buildinfo.Print(os.Stdout, "releasesign", version)
+		return
+	}
 
 	chosen := 0
 	for _, on := range []bool{*keygen, *sign != "", *verify != "", *manifest != ""} {

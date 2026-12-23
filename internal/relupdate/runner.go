@@ -153,7 +153,7 @@ func (r Runner) carryOut(ctx context.Context, req *Request, log *slog.Logger) (s
 	}
 
 	log.Info("relupdate: fetching")
-	root, err := r.Source.Fetch(ctx, req.ToVersion, dir)
+	pkg, err := r.Source.Fetch(ctx, req.ToVersion, dir)
 	if err != nil {
 		// Nothing has been touched: Fetch downloads and verifies before
 		// anything is replaced, so a failure here leaves the running
@@ -165,7 +165,7 @@ func (r Runner) carryOut(ctx context.Context, req *Request, log *slog.Logger) (s
 	}
 
 	log.Info("relupdate: installing")
-	res, err := r.Install.Install(ctx, root)
+	res, err := r.Install.Install(ctx, pkg)
 	if err != nil {
 		return "", res.RolledBack, err
 	}

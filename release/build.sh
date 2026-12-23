@@ -68,7 +68,12 @@ echo "== binaries"
 # exported copy of the same commit produced five different checksums,
 # while -trimpath was doing its job in both. The release version comes
 # from -X above, which needs no repository.
-for b in collector beacon analytics-api panel devpass upgrader; do
+#
+# releasesign goes with them for its -verify half. A package whose
+# signature could only be checked from a source checkout with a Go
+# toolchain was, for the person who downloads one, a package nobody
+# checks. It cannot sign anything without CA_RELEASE_KEY.
+for b in collector beacon analytics-api panel devpass upgrader releasesign; do
   CGO_ENABLED=0 GOOS="${GOOS_}" GOARCH="${GOARCH_}" \
     go build -trimpath -buildvcs=false -ldflags "-s -w -X main.version=${VERSION}" \
       -o "${STAGE}/bin/${b}" "./cmd/${b}"
@@ -152,8 +157,17 @@ install -m 0644 release/sql/*.sql "${STAGE}/release/sql/"
 echo "== documents"
 cp LICENSE NOTICE THIRD-PARTY.md KURULUM.md README.md "${STAGE}/"
 
+# Which version this is, in a file of its own so that it is on the list
+# below and under the signature.
+#
+# The version was only in the directory's name, the archive's name and the
+# address: three things whoever serves the file chooses. An old release of
+# ours, renamed, verified perfectly and installed as a new one.
+# internal/relupdate and release/verify.sh both read this.
+printf 'version: %s\n' "${VERSION}" > "${STAGE}/VERSION"
+
 echo "== checksums"
-( cd "${STAGE}" && find . -type f ! -name SHA256SUMS -print0 \
+( cd "${STAGE}" && find . -type f ! -path ./SHA256SUMS -print0 \
     | sort -z | xargs -0 sha256sum > SHA256SUMS )
 
 # The signature, when there is a key to make one with.
