@@ -1757,6 +1757,24 @@ cümle. Sayfa bunu ilk isteğin üstünde yazıyor.
 `beacon.toml`'daki `sites` listesinde **bulunmalı** — snippet herkese
 açık olduğu için o liste zorunlu.
 
+### Snippet'in yolunu vekile ekleyin
+
+Snippet betiği `https://example.com/_ca/ca.js` adresinden yüklenir ve
+olayları aynı öneke gönderir. Müşterinin **sitesini** sunan `server`
+bloğuna (panelinkine değil) şunu ekleyin; yoksa etiket 404 alır ve hiç
+olay gelmez:
+
+```nginx
+location /_ca/ {
+    proxy_pass http://127.0.0.1:8081;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+}
+```
+
+İkinci satırı atlamayın: ziyaretçinin adresi beacon'a yalnız oradan
+ulaşır, ve beacon onu yalnız `trusted_proxies`'teki vekilden kabul eder
+(§6).
+
 ### Ziyaretçiye ne toplandığını söyleyen iki uç
 
 Aynı önek altında, yani yukarıdaki nginx kuralı bunları da
@@ -3398,10 +3416,13 @@ CHANGELOG'da.)*
   sahip hesabı (§5.0).
 - **Kontrol sonuçları ve elle-yapılacaklar listesi yalnız Türkçe.**
   Panelin geri kalanı Türkçe ve İngilizce.
-- **Panelde kırılımların altısı var, otuzu değil.** Sayfa, kaynak,
-  kampanya, cihaz, ülke ve olay kırılımları site sayfasında; parmak izi,
-  ASN, skor dağılımı ve kesişim görünümlerinin panelde karşılığı yok.
-  API uçları hazır ve jetonla doğrudan çağrılabilir.
+- **Bazı kırılımlar yalnız API'de.** Tarayıcı, işletim sistemi, dil,
+  sayfa başlığı, giriş ve çıkış sayfaları, tek tek UTM alanları, `ref` ve
+  tıklama kaynağının panelde karşılığı yok; uçları hazır ve jetonla
+  doğrudan çağrılabilir. Site sayfasında sayfa, kaynak, kampanya, cihaz,
+  ülke ve olay kırılımları var. Parmak izi, ağ (ASN), sunucuya gelen ülke,
+  bot skoru dağılımı ve kesişim görünümleri de orada, ama **Hesap →
+  Geliştirici modu** açıkken: bir mağaza sahibinin işine yaramıyorlar.
 - **Saklama süresi panelden değiştirilemez, bilerek.** İki servis de
   kendi yapılandırma dosyasından okuyor; değiştirmek sunucuya erişmeyi
   gerektiriyor. Gerekçesi §12'de.

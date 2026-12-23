@@ -101,8 +101,9 @@ func TestEveryVisitorFacingBeaconRouteIsUnderThePathPrefix(t *testing.T) {
 
 // TestTheDocumentedProxyRuleMatchesTheDefaultPrefix.
 //
-// The nginx block in README is the deployment instruction every installed
-// system followed once and will not revisit. If DefaultPathPrefix ever
+// The nginx block in README and KURULUM is the deployment instruction every
+// installed system followed once and will not revisit. KURULUM used to say
+// "the rule above" of a rule it did not have. If DefaultPathPrefix ever
 // changed without it, existing deployments would forward the old path to
 // a process listening on the new one - and the symptom is a snippet that
 // 404s on sites that were working yesterday.
@@ -116,13 +117,27 @@ func TestTheDocumentedProxyRuleMatchesTheDefaultPrefix(t *testing.T) {
 			"this test reads it")
 	}
 
-	readme := readTextFile(t, filepath.Join(root, "README.md"))
-	want := "location " + prefix[1] + "/ {"
-	if !strings.Contains(readme, want) {
-		t.Errorf("README does not carry the nginx rule for the default prefix %q.\n"+
-			"Looked for: %s\n"+
-			"Whoever follows the README is configuring the path this build does not "+
-			"serve", prefix[1], want)
+	// The whole block and not only its first line: without the
+	// X-Forwarded-For line the route works and every visitor has the
+	// proxy's address.
+	want := "```nginx\nlocation " + prefix[1] + "/ {\n" +
+		"    proxy_pass http://127.0.0.1:8081;\n" +
+		"    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n" +
+		"}\n```\n"
+	for _, doc := range []string{"README.md", "KURULUM.md"} {
+		if !strings.Contains(readTextFile(t, filepath.Join(root, doc)), want) {
+			t.Errorf("%s does not carry the nginx rule for the default prefix %q.\n"+
+				"Looked for:\n%s\n"+
+				"Whoever follows it is configuring a path this build does not serve, or "+
+				"none", doc, prefix[1], want)
+		}
+	}
+
+	// And the port in it is the one the beacon's example listens on.
+	example := readTextFile(t, filepath.Join(root, "beacon.example.toml"))
+	if !strings.Contains(example, "\nlisten_addr = \"127.0.0.1:8081\"\n") {
+		t.Error("beacon.example.toml no longer listens on 127.0.0.1:8081, which is where " +
+			"the documented rule sends the snippet's events")
 	}
 }
 
