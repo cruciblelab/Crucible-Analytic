@@ -1,6 +1,8 @@
 package asnlookup
 
 import (
+	"errors"
+	"fmt"
 	"net/netip"
 	"sort"
 )
@@ -38,6 +40,28 @@ type asnInfo struct {
 // consistent table - never a half-rebuilt one.
 type rangeTable[T any] struct {
 	entries []rangeEntry[T]
+	// source is the id of the dataset the entries came from.
+	source string
+}
+
+// refusal is why a file just read must not take the place of inUse, or
+// nil. err is what reading it ended with.
+//
+// The last rule compares a dataset with itself, because two of them may
+// differ in size for good reasons. From one week to the next one does not
+// lose half of its ranges; a file that was being copied into place while
+// it was read does.
+func refusal[T any](entries []rangeEntry[T], err error, inUse *rangeTable[T], source string) error {
+	switch {
+	case err != nil:
+		return err
+	case len(entries) == 0:
+		return errors.New("the file holds no usable range")
+	case inUse != nil && inUse.source == source && len(entries) < len(inUse.entries)/2:
+		return fmt.Errorf("the file holds %d ranges and the one in use %d, so it is taken for an incomplete one; "+
+			"if it is meant to be this short, restart the service to load it", len(entries), len(inUse.entries))
+	}
+	return nil
 }
 
 // newRangeTable sorts entries by start address and returns a table ready
@@ -51,6 +75,12 @@ func newRangeTable[T any](entries []rangeEntry[T]) *rangeTable[T] {
 	copy(sorted, entries)
 	sort.Slice(sorted, func(i, j int) bool { return sorted[i].start.Compare(sorted[j].start) < 0 })
 	return &rangeTable[T]{entries: sorted}
+}
+
+// from names the dataset the table came from.
+func (t *rangeTable[T]) from(source string) *rangeTable[T] {
+	t.source = source
+	return t
 }
 
 // lookup returns the value registered for ip, if ip falls inside any

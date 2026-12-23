@@ -16,9 +16,9 @@
 // has deliberately stayed away from. Each dataset is fetched from GitHub
 // Releases (or read from a local directory - see Config.LocalCSVPath) on
 // a periodic schedule, and lookups are answered locally against an
-// in-memory copy (mirrored to TimescaleDB for durability across restarts)
-// with no per-lookup network or, in the common case, database access at
-// all.
+// in-memory copy with no per-lookup network or database access at all. The
+// ranges are also written to TimescaleDB, for queries; no service reads
+// them back, so after a start nothing resolves until the first fetch is in.
 package asnlookup
 
 import (
@@ -30,6 +30,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -131,7 +132,21 @@ type Resolver struct {
 	// NewResolver, as some tests do) is never at risk of a nil-pointer
 	// panic the moment something needs logging.
 	Logger *slog.Logger
+
+	// firstRetry replaces firstRetryDefault in tests.
+	firstRetry time.Duration
 }
+
+// How soon a fetch is repeated while a table has never been loaded: the
+// network is often not up yet when a service is, and until the first file
+// is in, no country or ASN rule matches anybody. Twice as long after every
+// failure up to retryAtMost, because the files are tens of megabytes that
+// somebody publishes for free. With every table loaded the refresh
+// interval is soon enough: the previous file goes on answering.
+const (
+	firstRetryDefault = time.Minute
+	retryAtMost       = 6 * time.Hour
+)
 
 // logger returns r.Logger, falling back to slog.Default() if it was
 // never set - the same defensive pattern proxy.Server and fullproxy.Server
@@ -194,6 +209,7 @@ func (r *Resolver) Resolve(ip netip.Addr) Result {
 		return cached
 	}
 
+	asked := r.cache.clearings()
 	result := Result{IP: ip}
 	var countryTable *rangeTable[string]
 	var asnTable *rangeTable[asnInfo]
@@ -214,7 +230,7 @@ func (r *Resolver) Resolve(ip netip.Addr) Result {
 		result.Found = true
 	}
 
-	r.cache.set(ip, result)
+	r.cache.setSince(asked, ip, result)
 	return result
 }
 
@@ -250,10 +266,33 @@ func (r *Resolver) Run(ctx context.Context, refreshInterval time.Duration) {
 	requests := time.NewTicker(requestPollInterval)
 	defer requests.Stop()
 
+	wait := r.firstRetry
+	if wait <= 0 {
+		wait = firstRetryDefault
+	}
+	var retry <-chan time.Time
+	if r.lacksCountry() || r.lacksASN() {
+		retry = time.After(wait)
+	}
+
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case <-retry:
+			// Only what is missing: the other dataset may have been there
+			// since the first try.
+			if r.lacksCountry() {
+				r.refreshCountry(ctx)
+			}
+			if r.lacksASN() {
+				r.refreshASN(ctx)
+			}
+			retry = nil
+			if r.lacksCountry() || r.lacksASN() {
+				wait = min(2*wait, retryAtMost)
+				retry = time.After(wait)
+			}
 		case <-ticker.C:
 			r.refresh(ctx)
 			r.sweep(ctx)
@@ -261,6 +300,14 @@ func (r *Resolver) Run(ctx context.Context, refreshInterval time.Duration) {
 			r.answerRequests(ctx)
 		}
 	}
+}
+
+func (r *Resolver) lacksCountry() bool {
+	return r.countryTable4.Load() == nil || r.countryTable6.Load() == nil
+}
+
+func (r *Resolver) lacksASN() bool {
+	return !r.CountryOnly && (r.asnTable4.Load() == nil || r.asnTable6.Load() == nil)
 }
 
 // sweep trims the fetch log.
@@ -291,8 +338,8 @@ func (r *Resolver) sweep(ctx context.Context) {
 // refresh loads both datasets, both address families each (from GitHub
 // Releases or a local directory - see fetchOrReadLocal), persisting
 // whatever succeeded to TimescaleDB and atomically swapping in each
-// family's new table independently. A family that fails to load or parse
-// is logged and its previous table (if any) is left in place rather than
+// family's new table independently. A family that fails to load, or whose
+// file cannot be the whole of it (see refusal), is logged and its previous table (if any) is left in place rather than
 // replaced with something empty; everything else still updates normally.
 // The country and ASN datasets are entirely independent of each other -
 // one failing has no effect on the other.
@@ -411,6 +458,7 @@ func (r *Resolver) refreshCountry(ctx context.Context) {
 		entries6 []rangeEntry[string]
 		err4     error
 		err6     error
+		used     string
 	)
 	for _, src := range chain {
 		var bytes4, bytes6 int64
@@ -419,6 +467,9 @@ func (r *Resolver) refreshCountry(ctx context.Context) {
 		began6 := time.Now()
 		entries6, bytes6, err6 = r.loadCountryCSV(ctx, src.IPv6URL, src.IPv6File)
 		done := time.Now()
+		err4 = refusal(entries4, err4, r.countryTable4.Load(), src.ID)
+		err6 = refusal(entries6, err6, r.countryTable6.Load(), src.ID)
+		used = src.ID
 
 		// One row per file, written whichever way it went. A failed
 		// attempt followed by a successful one is how the fallback shows
@@ -439,30 +490,39 @@ func (r *Resolver) refreshCountry(ctx context.Context) {
 				"source", src.ID, "ipv4_err", err4, "ipv6_err", err6)
 		}
 	}
-	r.storeCountry(ctx, entries4, entries6, err4, err6)
+	r.storeCountry(ctx, used, entries4, entries6, err4, err6)
 }
 
-func (r *Resolver) storeCountry(ctx context.Context, entries4, entries6 []rangeEntry[string], err4, err6 error) {
+func (r *Resolver) storeCountry(ctx context.Context, source string, entries4, entries6 []rangeEntry[string], err4, err6 error) {
 	if err4 != nil {
 		r.logger().Warn("asnlookup: country ipv4 refresh failed, keeping previous table", "err", err4)
 	} else {
-		r.countryTable4.Store(newRangeTable(entries4))
+		r.countryTable4.Store(newRangeTable(entries4).from(source))
 	}
 
 	if err6 != nil {
 		r.logger().Warn("asnlookup: country ipv6 refresh failed, keeping previous table", "err", err6)
 	} else {
-		r.countryTable6.Store(newRangeTable(entries6))
+		r.countryTable6.Store(newRangeTable(entries6).from(source))
 	}
 
 	if err4 != nil && err6 != nil {
 		return // nothing new to persist
 	}
+	r.cache.clear()
 	if r.SkipRangePersistence {
 		r.logger().Info("asnlookup: country refresh complete (in-memory only)", "ipv4_ranges", len(entries4), "ipv6_ranges", len(entries6))
 		return
 	}
-	if err := r.writeCountryRanges(ctx, append(entries4, entries6...)); err != nil {
+	// From memory, because a write replaces the whole table: a family whose
+	// file failed today is written again as it was. One that is not in
+	// memory either may be in the table, from before this process.
+	table4, table6 := r.countryTable4.Load(), r.countryTable6.Load()
+	if table4 == nil || table6 == nil {
+		r.logger().Warn("asnlookup: country ranges not persisted, one address family has never been loaded")
+		return
+	}
+	if err := r.writeCountryRanges(ctx, slices.Concat(table4.entries, table6.entries)); err != nil {
 		r.logger().Error("asnlookup: failed to persist country ranges, in-memory tables still updated", "err", err)
 		return
 	}
@@ -476,6 +536,7 @@ func (r *Resolver) refreshASN(ctx context.Context) {
 		entries6 []rangeEntry[asnInfo]
 		err4     error
 		err6     error
+		used     string
 	)
 	for _, src := range chain {
 		var bytes4, bytes6 int64
@@ -484,6 +545,9 @@ func (r *Resolver) refreshASN(ctx context.Context) {
 		began6 := time.Now()
 		entries6, bytes6, err6 = r.loadASNCSV(ctx, src.IPv6URL, src.IPv6File)
 		done := time.Now()
+		err4 = refusal(entries4, err4, r.asnTable4.Load(), src.ID)
+		err6 = refusal(entries6, err6, r.asnTable6.Load(), src.ID)
+		used = src.ID
 
 		r.recordFetch(ctx, r.newFetchRecord(src, familyIPv4, began4, began6, len(entries4), bytes4, err4))
 		r.recordFetch(ctx, r.newFetchRecord(src, familyIPv6, began6, done, len(entries6), bytes6, err6))
@@ -500,30 +564,36 @@ func (r *Resolver) refreshASN(ctx context.Context) {
 				"source", src.ID, "ipv4_err", err4, "ipv6_err", err6)
 		}
 	}
-	r.storeASN(ctx, entries4, entries6, err4, err6)
+	r.storeASN(ctx, used, entries4, entries6, err4, err6)
 }
 
-func (r *Resolver) storeASN(ctx context.Context, entries4, entries6 []rangeEntry[asnInfo], err4, err6 error) {
+func (r *Resolver) storeASN(ctx context.Context, source string, entries4, entries6 []rangeEntry[asnInfo], err4, err6 error) {
 	if err4 != nil {
 		r.logger().Warn("asnlookup: asn ipv4 refresh failed, keeping previous table", "err", err4)
 	} else {
-		r.asnTable4.Store(newRangeTable(entries4))
+		r.asnTable4.Store(newRangeTable(entries4).from(source))
 	}
 
 	if err6 != nil {
 		r.logger().Warn("asnlookup: asn ipv6 refresh failed, keeping previous table", "err", err6)
 	} else {
-		r.asnTable6.Store(newRangeTable(entries6))
+		r.asnTable6.Store(newRangeTable(entries6).from(source))
 	}
 
 	if err4 != nil && err6 != nil {
 		return
 	}
+	r.cache.clear()
 	if r.SkipRangePersistence {
 		r.logger().Info("asnlookup: asn refresh complete (in-memory only)", "ipv4_ranges", len(entries4), "ipv6_ranges", len(entries6))
 		return
 	}
-	if err := r.writeASNRanges(ctx, append(entries4, entries6...)); err != nil {
+	table4, table6 := r.asnTable4.Load(), r.asnTable6.Load() // from memory, as for the countries
+	if table4 == nil || table6 == nil {
+		r.logger().Warn("asnlookup: asn ranges not persisted, one address family has never been loaded")
+		return
+	}
+	if err := r.writeASNRanges(ctx, slices.Concat(table4.entries, table6.entries)); err != nil {
 		r.logger().Error("asnlookup: failed to persist asn ranges, in-memory tables still updated", "err", err)
 		return
 	}
@@ -565,9 +635,8 @@ func (r *Resolver) fetchOrReadLocal(ctx context.Context, url, localFilename stri
 // The byte count is one of the two numbers M2 promises, and it has to be
 // measured here rather than taken from Content-Length: a header is what
 // the server said it would send, and the interesting failure is the one
-// where it sent less. A truncated file parses without error - both
-// parsers stop at a malformed record and keep what they read - so the
-// only evidence that half of it never arrived is the count.
+// where it sent less. A file cut short on disk parses without an error, so
+// the only evidence that the rest of it never arrived is the count.
 type countingReader struct {
 	r io.Reader
 	n int64

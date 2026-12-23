@@ -26,6 +26,7 @@ type ttlCache struct {
 	now        func() time.Time // overridable in tests; defaults to time.Now
 	ll         *list.List
 	items      map[netip.Addr]*list.Element
+	cleared    uint64
 }
 
 type cacheEntry struct {
@@ -68,7 +69,42 @@ func (c *ttlCache) get(key netip.Addr) (Result, bool) {
 func (c *ttlCache) set(key netip.Addr, result Result) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.setLocked(key, result)
+}
 
+// clear forgets every result, for tables that have just changed. An
+// answer "unknown" from before the first table would otherwise stand for
+// the whole TTL.
+func (c *ttlCache) clear() {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.ll.Init()
+	clear(c.items)
+	c.cleared++
+}
+
+// clearings is how often the cache has been cleared, to be read before
+// the tables a result is looked up in and given to setSince with it.
+func (c *ttlCache) clearings() uint64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.cleared
+}
+
+// setSince is set, unless the cache was cleared since clearings returned
+// since: then the result may be from the tables that were replaced.
+func (c *ttlCache) setSince(since uint64, key netip.Addr, result Result) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.cleared == since {
+		c.setLocked(key, result)
+	}
+}
+
+func (c *ttlCache) setLocked(key netip.Addr, result Result) {
 	expiresAt := c.now().Add(c.ttl)
 	if el, ok := c.items[key]; ok {
 		entry := el.Value.(*cacheEntry)

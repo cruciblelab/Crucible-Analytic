@@ -252,11 +252,10 @@ func TestAFallbackLeavesBothAttemptsInTheLog(t *testing.T) {
 
 // TestATruncatedFileIsNotRecordedAsASuccess.
 //
-// The failure the byte count exists for. Both parsers stop at a
-// malformed record and keep what they read, so a file cut in half
-// produces rows, no error, and a range table missing half the internet.
-// What the log has to show is the byte count, because nothing else
-// differs.
+// The failure the byte count exists for. A file cut short on disk ends
+// like any other file, so on the first load, with no table to compare it
+// with, it produces rows and no error. What the log has to show is the
+// byte count, because nothing else differs.
 func TestATruncatedFileIsNotRecordedAsASuccess(t *testing.T) {
 	dir := t.TempDir()
 	src, _ := ipsources.ByID(ipsources.DefaultCountry)

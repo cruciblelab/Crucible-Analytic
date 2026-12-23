@@ -116,3 +116,20 @@ func TestTTLCache_ConcurrentUse(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+// A lookup that began before the tables changed and ends after must not
+// put its answer from the old ones back.
+func TestTTLCache_AResultFromBeforeAClearIsNotKept(t *testing.T) {
+	c := newTTLCache(10, time.Minute)
+	ip := netip.MustParseAddr("192.0.2.1")
+	asked := c.clearings()
+	c.clear()
+	c.setSince(asked, ip, Result{IP: ip})
+	if got, ok := c.get(ip); ok {
+		t.Errorf("the cache answers %+v, looked up in a table that is gone", got)
+	}
+	c.setSince(c.clearings(), ip, Result{IP: ip, Country: "TR", Found: true})
+	if got, ok := c.get(ip); !ok || got.Country != "TR" {
+		t.Errorf("a result from after the clear is not kept: %+v, %v", got, ok)
+	}
+}

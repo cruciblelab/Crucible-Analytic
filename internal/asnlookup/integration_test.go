@@ -17,8 +17,12 @@ package asnlookup
 
 import (
 	"context"
+	"net/http"
 	"net/netip"
 	"testing"
+	"time"
+
+	"github.com/cruciblelab/crucible-analytic/internal/testdb"
 )
 
 const testDatabaseURL = "postgres://collector:collector@localhost:5432/analytics"
@@ -222,4 +226,61 @@ func TestResolver_RealTimescaleDB_ResolveAfterRealRefresh(t *testing.T) {
 	if got := r.Resolve(netip.MustParseAddr("2001:db8::1234")); !got.Found || got.Country != "JP" || got.ASN != 64513 || got.ASNName != "Example Org JP" {
 		t.Errorf("Resolve(IPv6) = %+v, want Found: true, Country: JP, ASN: 64513, ASNName: Example Org JP", got)
 	}
+}
+
+// One family's file failed. The stored copy is replaced whole, so the
+// other family's update must not take the failed one's rows with it -
+// neither the ones this process holds nor, after a restart, the ones it
+// has never seen.
+func TestResolver_RealTimescaleDB_AFailedFamilyKeepsItsStoredRows(t *testing.T) {
+	ctx := context.Background()
+	testdb.Lock(t, testdb.Admin(t), testdb.FetchLogLock)
+	newResolver := func(u *upstream) *Resolver {
+		r, err := NewResolver(ctx, testDatabaseURL, CacheConfig{MaxEntries: 100, TTL: time.Hour}, "", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(r.Close)
+		r.httpClient = &http.Client{Transport: u}
+		return r
+	}
+	u := newUpstream(t)
+	u.good(50)
+	r := newResolver(u)
+	t.Cleanup(func() {
+		for _, table := range []string{"ip_country_ranges", "ip_asn_ranges"} {
+			if _, err := r.pool.Exec(context.Background(), "TRUNCATE "+table); err != nil {
+				t.Logf("cleanup: %v", err)
+			}
+		}
+	})
+	began := time.Now()
+	t.Cleanup(func() {
+		if _, err := testdb.Admin(t).Exec(context.Background(),
+			`DELETE FROM ip_range_fetches WHERE started_at >= $1`, began); err != nil {
+			t.Logf("cleanup: %v", err)
+		}
+	})
+	stored := func(when string) {
+		t.Helper()
+		for _, table := range []string{"ip_country_ranges", "ip_asn_ranges"} {
+			var v4, v6 int
+			if err := r.pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE family(start_addr) = 4),
+				count(*) FILTER (WHERE family(start_addr) = 6) FROM `+table).Scan(&v4, &v6); err != nil {
+				t.Fatal(err)
+			}
+			if v4 != 50 || v6 != 1 {
+				t.Errorf("%s: %s holds %d IPv4 and %d IPv6 ranges, want 50 and 1", when, table, v4, v6)
+			}
+		}
+	}
+	r.refresh(ctx)
+	stored("after a good refresh")
+
+	u.cutAt(countryIPv4Filename, 100)
+	u.cutAt(asnIPv4Filename, 100)
+	r.refresh(ctx)
+	stored("after one family failed")
+	newResolver(u).refresh(ctx)
+	stored("after one family failed in a process that never had it")
 }

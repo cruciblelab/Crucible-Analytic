@@ -2,6 +2,7 @@ package asnlookup
 
 import (
 	"encoding/csv"
+	"errors"
 	"io"
 	"net/netip"
 	"strconv"
@@ -38,12 +39,11 @@ func parseCountryCSV(r io.Reader) ([]rangeEntry[string], error) {
 		if err == io.EOF {
 			break
 		}
+		if malformed(err) {
+			continue
+		}
 		if err != nil {
-			// A genuine CSV syntax error mid-file: stop rather than risk
-			// misreading subsequent rows from a reader in an unspecified
-			// state, but keep whatever was already parsed - a truncated
-			// prefix beats nothing.
-			break
+			return nil, err
 		}
 		if len(record) != 3 {
 			continue
@@ -69,6 +69,19 @@ func parseCountryCSV(r io.Reader) ([]rangeEntry[string], error) {
 		out = append(out, rangeEntry[string]{start: start, end: end, value: country})
 	}
 	return out, nil
+}
+
+// malformed reports whether err is about one row, which costs that row
+// like any other the parsers cannot use; the reader goes on at the next
+// line.
+//
+// Anything else is about the reading: a connection that broke, a timeout.
+// Then the file has not been seen, and the rows that did arrive must not
+// be taken for it: they are the start of the address space, and a table
+// made of them has no answer for the rest of the world.
+func malformed(err error) bool {
+	var syntax *csv.ParseError
+	return errors.As(err, &syntax)
 }
 
 // parseASNCSV reads one sapics/ip-location-db "origin-asn" CSV file (ipv4
@@ -97,8 +110,11 @@ func parseASNCSV(r io.Reader) ([]rangeEntry[asnInfo], error) {
 		if err == io.EOF {
 			break
 		}
+		if malformed(err) {
+			continue
+		}
 		if err != nil {
-			break // same truncated-prefix-beats-nothing reasoning as parseCountryCSV
+			return nil, err
 		}
 		if len(record) != 4 {
 			continue
