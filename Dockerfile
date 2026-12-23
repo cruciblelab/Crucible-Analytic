@@ -156,7 +156,7 @@ COPY LICENSE NOTICE THIRD-PARTY.md KURULUM.md README.md /opt/crucible-analytic/
 RUN chmod 0755 /opt/crucible-analytic/entrypoint.sh /opt/crucible-analytic/release/install.sh \
                /opt/crucible-analytic/release/verify.sh
 
-# Two directories, and only one of them is a volume.
+# Two directories, and the compose file makes both of them volumes.
 #
 # /etc/crucible-analytic holds the configuration the init step writes,
 # including the ip_hash_key. It must survive the container, because
@@ -164,7 +164,9 @@ RUN chmod 0755 /opt/crucible-analytic/entrypoint.sh /opt/crucible-analytic/relea
 # already stored - so it is a volume, and the compose file says so.
 #
 # /var/lib/crucible-analytic holds the downloaded bot-data file, which is
-# a cache: losing it costs one refresh. Not a volume, deliberately.
+# a cache, and the backups, which are not. A named volume takes its
+# ownership from this directory the first time it is mounted, so the
+# chown below is also what lets the upgrader write a backup.
 #
 # /var/log/crucible-analytic exists because install.sh creates LOG_DIR on
 # every path now, and inside the image it runs as `crucible`, who cannot

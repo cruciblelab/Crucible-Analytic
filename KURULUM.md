@@ -2829,10 +2829,19 @@ cd docker && docker compose up -d
 |---|---|
 | `conf` | Yapılandırma ve içindeki her sır — `ip_hash_key` dâhil. Bunu kaybetmek "yeniden kur ve devam et" değildir: saklanmış her satırdaki takma adlar tutmaz olur |
 | `db` | Veritabanı, yani bütün analitik |
-| `state` | Bot verisi önbelleği. Kaybı bir yenilemeye mal olur |
+| `state` | Yedekler (`upgrader.toml`'da `[backup] dir` yazdıysanız) ve bot verisi önbelleği. Önbelleğin kaybı bir yenilemeye mal olur, yedeklerinki geri gelmez |
 
 Sonra **panelde Sağlık → Şema yükseltmesi**. Konteyner yığınında
 yükselticiyi çalıştıran ayrı bir servis var, aynı imajdan.
+
+**v0.24.0 ve öncesinden geçiyorsanız, önce yedekleri dışarı alın.** O
+sürümlerin `compose.yml`'i yükselticiye `state` birimini bağlamıyordu;
+alınmış yedekler konteynerin kendi katmanında duruyor ve `up -d` onları
+siler. Güncellemeden önce, eski konteyner ayaktayken:
+
+```bash
+docker compose cp upgrader:/var/lib/crucible-analytic/yedek ./eski-yedekler
+```
 
 **`conf` birimindeki dosyalarda yaptığınız değişiklikler korunur.** `init`
 her imaj güncellemesinde yeniden koşar, ama yalnız kendi oluşturduğu

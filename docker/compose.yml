@@ -156,8 +156,12 @@ services:
     # reverse proxy that terminates TLS, and its session cookie is Secure
     # by default, so over plain HTTP a browser will not send it back and
     # signing in appears to do nothing.
+    #
+    # The state volume read-only: the setup wizard looks there to answer
+    # whether the bot data has ever been fetched, and writes nothing.
     volumes:
       - conf:/etc/crucible-analytic
+      - state:/var/lib/crucible-analytic:ro
     depends_on:
       init:
         condition: service_completed_successfully
@@ -181,8 +185,13 @@ services:
   upgrader:
     image: ${CA_IMAGE:-crucible-analytic:dev}
     command: ["upgrader"]
+    # The state volume is where the backups go: upgrader.toml's [backup]
+    # dir is under it. Without this mount they were written into the
+    # container's own layer and the next image update deleted them, which
+    # is the loss a backup exists for.
     volumes:
       - conf:/etc/crucible-analytic
+      - state:/var/lib/crucible-analytic
     depends_on:
       init:
         condition: service_completed_successfully
@@ -216,5 +225,8 @@ volumes:
   # every stored row stop matching.
   conf:
   db:
-  # The bot-data cache. Losing it costs one refresh.
+  # The backups, once upgrader.toml names a directory for them, and the
+  # bot-data cache. The cache costs one refresh to lose; the backups are
+  # on the same disk as the database they are of, so copy them off this
+  # machine as well.
   state:

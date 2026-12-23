@@ -170,6 +170,61 @@ func TestTheComposeFilePublishesOnlyWhatTheInternetNeeds(t *testing.T) {
 	}
 }
 
+// TestEveryDirectoryAServiceKeepsThingsInIsAVolume.
+//
+// The upgrader writes the backups, and the example configuration puts
+// them under the state directory because "the compose file mounts that as
+// a volume". The file did - for the collector and the beacon, and not for
+// the upgrader. So a backup went into the container's own layer, and the
+// next `docker compose up` after an image update deleted it: the loss a
+// backup exists for, at the moment one is most likely to be wanted.
+//
+// Which service writes which path is read out of the examples, commented
+// defaults included, since those are the paths an operator uncomments.
+func TestEveryDirectoryAServiceKeepsThingsInIsAVolume(t *testing.T) {
+	root := repoRootFromWD(t)
+	var doc struct {
+		Services map[string]struct {
+			Volumes []string `yaml:"volumes"`
+		} `yaml:"services"`
+		Volumes map[string]any `yaml:"volumes"`
+	}
+	if err := yaml.Unmarshal([]byte(readFile(t, root, "docker/compose.yml")), &doc); err != nil {
+		t.Fatalf("docker/compose.yml does not parse: %v", err)
+	}
+
+	kept := regexp.MustCompile(`(?m)^#? ?(\w+) = "(/var/lib/crucible-analytic/[^"]+)"`)
+	asked := map[string]bool{}
+	for service, example := range map[string]string{
+		"collector":     "config.example.toml",
+		"beacon":        "beacon.example.toml",
+		"analytics-api": "analytics-api.example.toml",
+		"panel":         "panel.example.toml",
+		"upgrader":      "upgrader.example.toml",
+	} {
+		for _, m := range kept.FindAllStringSubmatch(readFile(t, root, example), -1) {
+			asked[service+" "+m[1]] = true
+			inVolume := false
+			for _, v := range doc.Services[service].Volumes {
+				name, at, _ := strings.Cut(v, ":")
+				at = strings.TrimSuffix(at, ":ro")
+				if _, named := doc.Volumes[name]; named && strings.HasPrefix(m[2], at+"/") {
+					inVolume = true
+				}
+			}
+			if !inVolume {
+				t.Errorf("%s keeps %s in %s and docker/compose.yml mounts no volume there "+
+					"for the %s service (%v), so the next image update deletes it",
+					example, m[1], m[2], service, doc.Services[service].Volumes)
+			}
+		}
+	}
+	if !asked["upgrader dir"] {
+		t.Fatalf("the backup directory was not among the paths checked (%v), so this asked "+
+			"about everything except what was lost", asked)
+	}
+}
+
 // serviceURLLine finds a [service_urls] entry that points at this
 // machine: `api = "http://127.0.0.1:8082/healthz"`. Remote entries (the
 // beacon behind the customer's proxy) carry no port of ours to check.
