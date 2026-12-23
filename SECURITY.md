@@ -93,7 +93,9 @@ release check below.
   pending second-factor state (fixation); `HttpOnly`, `SameSite=Lax`,
   `Secure` by default; a 12-hour absolute lifetime as well as an idle
   timeout; server-side storage, so signing out and disabling an account
-  take effect immediately rather than at expiry.
+  take effect immediately rather than at expiry. A session is tied to the
+  password and second factor it was opened with: changing either ends the
+  account's sessions on every other device.
 - **Timing.** Constant-time comparison for API tokens and CSRF tokens.
   The sign-in form verifies a password even for an address with no
   account, so response time is not a membership oracle.
@@ -114,13 +116,11 @@ release check below.
 
 ### Open, and stated on the pages that are affected
 
-- **Changing a password does not end sessions on other devices.** The
-  session store has no user column, so finding them is a table scan
-  today. The account page says so rather than implying otherwise.
-- **There are no recovery codes.** Somebody who loses their
-  authenticator is recovered by an owner or the operator resetting their
-  second factor. A sole owner who loses theirs needs shell access. Said
-  on the enrolment page and the code form.
+- **A deployment's only owner who loses both the authenticator and the
+  recovery codes is locked out.** The operator can hand out a one-time
+  code, but opening the panel to the operator takes an owner's approval,
+  and there is no other owner to give it. The manual asks for a second
+  owner account.
 - **The panel has no global concurrency limit.** Each sign-in attempt
   costs one argon2id verification, bounded by the throttle counters
   rather than by a queue. The panel binds `127.0.0.1` by default and is

@@ -260,13 +260,20 @@ func (s *Server) savePassword(ctx context.Context, lang *ui.Language, user panel
 		return accountPage{Message: lang.T("hesap.hata.kaydedilemedi"), Failed: true}
 	}
 	s.auditFor(ctx, p, panel.AuditEntry{Action: panel.ActionPasswordChanged})
-
-	// Deliberately says what this does *not* do. Other sessions on other
-	// machines keep working, because scs stores sessions without a user
-	// column and finding them is a table scan today. Saying so beats
-	// letting somebody who just changed a password because they felt
-	// watched believe they have ended the watching.
+	s.keepThisSession(ctx, user)
 	return accountPage{Message: lang.T("hesap.parola.kaydedildi")}
+}
+
+// keepThisSession carries the current session across a change to the
+// account's own credentials. Every other session of this account ends with
+// the change (panel.credentialStamp).
+//
+// Failing to is not a failure of the change, which is saved: the next click
+// asks for the new password.
+func (s *Server) keepThisSession(ctx context.Context, user panel.User) {
+	if err := s.Sessions.KeepAfterCredentialChange(ctx, user.ID); err != nil {
+		s.logger().Warn("panel: keeping the session after a credential change", "err", err)
+	}
 }
 
 func (s *Server) saveDeveloperMode(ctx context.Context, lang *ui.Language, user panel.User,
@@ -360,6 +367,7 @@ func (s *Server) confirmTOTP(ctx context.Context, lang *ui.Language, user panel.
 	}
 	s.Sessions.ClearPendingTOTP(ctx)
 	s.auditFor(ctx, p, panel.AuditEntry{Action: panel.ActionTOTPEnabled})
+	s.keepThisSession(ctx, user)
 	return accountPage{Message: lang.T("hesap.2fa.acildi")}
 }
 
@@ -380,6 +388,7 @@ func (s *Server) disableTOTP(ctx context.Context, lang *ui.Language, user panel.
 		return accountPage{Message: lang.T("hesap.hata.kaydedilemedi"), Failed: true}
 	}
 	s.auditFor(ctx, p, panel.AuditEntry{Action: panel.ActionTOTPDisabled})
+	s.keepThisSession(ctx, user)
 	return accountPage{Message: lang.T("hesap.2fa.kapandi")}
 }
 

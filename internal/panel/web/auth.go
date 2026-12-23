@@ -195,8 +195,11 @@ func (s *Server) submitLogin(w http.ResponseWriter, r *http.Request, lang *ui.La
 	// password exists in memory, and it costs nothing extra.
 	if needsRehash {
 		if hash, err := panel.HashPassword(password); err == nil {
-			if err := s.Store.SetPasswordHash(ctx, user.ID, hash); err != nil {
+			if err := s.Store.RehashPassword(ctx, user.ID, user.PasswordHash, hash); err != nil {
 				s.logger().Warn("panel: rehashing password", "err", err)
+			} else {
+				// The session about to be opened is stamped with this.
+				user.PasswordHash = hash
 			}
 		}
 	}
@@ -277,9 +280,10 @@ func (s *Server) secondFactorHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	user, err := s.Store.UserByID(ctx, pending)
-	if err != nil || user.Disabled || !user.HasTOTP() {
-		// The account was deleted, suspended or had its second factor
-		// removed between the two steps. Nothing to finish.
+	if err != nil || user.Disabled || !user.HasTOTP() || !s.Sessions.CredentialCurrent(ctx, user) {
+		// The account was deleted, suspended, had its second factor
+		// removed or its password changed between the two steps. Nothing
+		// to finish.
 		_ = s.Sessions.LogOut(ctx)
 		http.Redirect(w, r, LoginPath, http.StatusSeeOther)
 		return

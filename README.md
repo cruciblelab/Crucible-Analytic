@@ -1573,11 +1573,12 @@ the account page behind it.
   same-origin, `no-store` endpoint — never embedded in the page, where
   it would land in view-source, the cache, and every screenshot.
 
-There are no recovery codes yet. Somebody who loses their phone is
-recovered by an owner or the operator resetting their second factor;
-a sole owner who loses theirs still needs a shell. Changing a password
-also does not end sessions on other devices. Both gaps are stated on
-the pages themselves and tracked in `PLAN.md`.
+Every new account is shown eight single-use recovery codes. Somebody who
+loses both the phone and the codes gets one new code from the operator,
+through the member list; a deployment's only owner in that position has
+nobody to approve the operator, which is why the manual asks for a second
+owner. Changing a password, or turning the second factor on or off, ends
+that account's sessions on every other device.
 
 ### Roles
 

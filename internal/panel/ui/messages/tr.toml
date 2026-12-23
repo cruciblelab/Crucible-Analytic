@@ -348,7 +348,7 @@ yeni = "Yeni parola"
 tekrar = "Yeni parola (tekrar)"
 degistir = "Parolayı değiştir"
 kaydedildi = "Parolanız değiştirildi."
-diger_oturumlar = "Not: parola değişikliği başka cihazlardaki açık oturumları sonlandırmaz. Bu bilinen bir eksik ve PLAN'da kayıtlı."
+diger_oturumlar = "Parolayı değiştirmek, iki faktörü açmak ya da kapatmak bu hesabın öbür cihazlardaki oturumlarını kapatır. Bu cihazda açık kalırsınız."
 
 [metin.hesap.2fa]
 baslik = "İki aşamalı doğrulama"

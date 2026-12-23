@@ -257,6 +257,17 @@ func (s *Store) SetPasswordHash(ctx context.Context, userID int64, hash string) 
 	return s.exec(ctx, "set password", `UPDATE panel_users SET password_hash = $2 WHERE id = $1`, userID, hash)
 }
 
+// RehashPassword stores the same password under newer parameters, and only
+// if it is still the account's password.
+//
+// The sign-in that calls this verified old a moment ago. Without the
+// condition, a password changed in that moment on another device was
+// overwritten with the one it had just replaced.
+func (s *Store) RehashPassword(ctx context.Context, userID int64, old, hash string) error {
+	return s.exec(ctx, "rehash password",
+		`UPDATE panel_users SET password_hash = $2 WHERE id = $1 AND password_hash = $3`, userID, hash, old)
+}
+
 // SetDeveloperMode records the per-user preference. Whether the user is
 // *allowed* to turn it on is a role question the handler answers first -
 // see Access.Can(CapUseDeveloperMode).

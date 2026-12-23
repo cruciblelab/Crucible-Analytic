@@ -3,6 +3,7 @@ package panel
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
 	"errors"
@@ -47,7 +48,10 @@ const (
 	// keyUserID: a half-finished login must not be a login, and keeping
 	// them in one field would make that one forgotten branch away.
 	keyPendingUserID = "pending_user_id"
-	keyCSRF          = "csrf"
+	// keyCredential is what the account's password and second factor were
+	// when this session proved them; see credentialStamp.
+	keyCredential = "credential"
+	keyCSRF       = "csrf"
 	// keyPendingTOTP holds a second-factor secret that has been shown to
 	// the user but not yet proved. It is in the session and not on the
 	// user row deliberately: enrolment that is abandoned halfway must
@@ -133,6 +137,49 @@ func (s *Sessions) LogIn(ctx context.Context, user User) error {
 	s.mgr.Remove(ctx, keyDevGrantID)
 	s.mgr.Remove(ctx, keyDevExpires)
 	s.mgr.Put(ctx, keyUserID, user.ID)
+	s.mgr.Put(ctx, keyCredential, credentialStamp(user))
+	return nil
+}
+
+// credentialStamp identifies the credentials an account has right now.
+//
+// A session carries the stamp of the credentials it was opened with, and
+// one whose stamp is no longer the account's is over. That is how changing
+// a password ends the sessions on every other device: the session table has
+// no user column to find them by, and does not need one, because the
+// account row is read on every request anyway.
+//
+// The second factor is part of it. Somebody who turns it on because they
+// think they are being watched means the other browser too.
+//
+// A digest, so the session row does not become a second place the password
+// hash and the authenticator secret are kept.
+func credentialStamp(user User) string {
+	sum := sha256.Sum256([]byte("panel session\x00" + user.PasswordHash + "\x00" + user.TOTPSecret))
+	return base64.RawURLEncoding.EncodeToString(sum[:16])
+}
+
+// CredentialCurrent reports whether this session was opened with the
+// credentials the account still has. A session with no stamp was not.
+func (s *Sessions) CredentialCurrent(ctx context.Context, user User) bool {
+	got := s.mgr.GetString(ctx, keyCredential)
+	return subtle.ConstantTimeCompare([]byte(got), []byte(credentialStamp(user))) == 1
+}
+
+// KeepAfterCredentialChange re-stamps the session that has just changed its
+// own account's password or second factor, so that it is the one that stays.
+//
+// The token is renewed for the reason LogIn gives: a copy of this cookie
+// taken before the change should not be carried across it.
+func (s *Sessions) KeepAfterCredentialChange(ctx context.Context, userID int64) error {
+	user, err := s.store.UserByID(ctx, userID)
+	if err != nil {
+		return err
+	}
+	if err := s.mgr.RenewToken(ctx); err != nil {
+		return err
+	}
+	s.mgr.Put(ctx, keyCredential, credentialStamp(user))
 	return nil
 }
 
@@ -158,6 +205,7 @@ func (s *Sessions) AwaitSecondFactor(ctx context.Context, user User) error {
 	}
 	s.mgr.Remove(ctx, keyUserID)
 	s.mgr.Put(ctx, keyPendingUserID, user.ID)
+	s.mgr.Put(ctx, keyCredential, credentialStamp(user))
 	return nil
 }
 
@@ -236,7 +284,7 @@ func (s *Sessions) Principal(ctx context.Context) (Principal, error) {
 		}
 		return Principal{}, err
 	}
-	if user.Disabled {
+	if user.Disabled || !s.CredentialCurrent(ctx, user) {
 		_ = s.mgr.Destroy(ctx)
 		return Principal{}, ErrNoSession
 	}

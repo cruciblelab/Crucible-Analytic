@@ -536,3 +536,21 @@ func TestSessions_RealDB_DeveloperSessionNeedsItsGrantRow(t *testing.T) {
 		t.Errorf("a session outlived its grant's row: %d %q", code, body)
 	}
 }
+
+// TestASessionWithoutACredentialStampIsNotASession.
+//
+// Every session opened before the stamp existed looks like this one, and
+// so would one opened by a sign-in path that forgot it. Both sign in again;
+// the alternative is a session no password change can end.
+func TestASessionWithoutACredentialStampIsNotASession(t *testing.T) {
+	ns := "panel-damgasiz"
+	tp := newTestPanel(t, ns)
+	user := mustUser(t, tp.store, ns, "ahmet", false)
+	tp.route(t, "/old-sign-in", func(w http.ResponseWriter, r *http.Request) {
+		tp.sessions.mgr.Put(r.Context(), keyUserID, user.ID)
+	})
+	tp.get(t, "/old-sign-in")
+	if body, code := tp.get(t, "/whoami"); code != http.StatusUnauthorized {
+		t.Errorf("a session that never says which credentials opened it answered %d %q", code, body)
+	}
+}

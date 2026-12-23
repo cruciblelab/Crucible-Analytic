@@ -319,7 +319,7 @@ yeni = "New password"
 tekrar = "New password (again)"
 degistir = "Change password"
 kaydedildi = "Your password has been changed."
-diger_oturumlar = "Note: changing your password does not end sessions open on other devices. This is a known gap, recorded in PLAN.md."
+diger_oturumlar = "Changing your password, or turning two-factor on or off, signs this account out on every other device. You stay signed in on this one."
 
 [metin.hesap.2fa]
 baslik = "Two-factor authentication"
