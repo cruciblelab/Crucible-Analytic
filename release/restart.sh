@@ -1,10 +1,12 @@
 #!/bin/sh
-# Restart the four services. Nothing else, and nothing from anywhere.
+# Restart the services this machine runs. Nothing else, and nothing from
+# anywhere.
 #
 # Started by crucible-restart.service, which is started by
 # crucible-restart.path when the upgrader touches a file. This script
 # reads no arguments, no environment and no file: every name it acts on
-# is written below, by whoever installed it.
+# is written below, or is a crucible-collector unit systemd itself lists,
+# and only root adds one of those.
 #
 # # Why it takes no input
 #
@@ -21,9 +23,11 @@
 #
 # `systemctl restart` starts a unit that is not running. There is no
 # path through this script that leaves a service down: no stop, no
-# disable, no mask. A unit that was deliberately stopped will be started
-# by this, which is the right trade - the alternative is a script that
-# can be used to keep a service down.
+# disable, no mask. An enabled unit that was deliberately stopped will be
+# started by this, which is the right trade - the alternative is a script
+# that can be used to keep a service down. One that is neither enabled nor
+# running is not this machine's: a collector without a beacon does not
+# get a beacon because it was updated.
 #
 # # What it does not decide
 #
@@ -45,32 +49,38 @@ UNITS="crucible-collector crucible-beacon crucible-analytics-api crucible-panel"
 # reads "no request outstanding" while one is being served.
 rm -f /run/crucible-analytic/restart-please
 
-# Refuse to run against a tree that is not there.
+# Which of them this machine runs, plus every other collector: one per
+# site, crucible-collector@<site>. Those are asked of systemd rather than
+# written here, because a collector this list does not know keeps the old
+# binary while the page says the update is installed.
 #
-# The check is worth its two lines because of what the failure looks
-# like without it: systemctl restarts units whose ExecStart points at a
-# missing file, they fail, systemd retries five times, and the customer's
-# site is down while the logs say "status=203/EXEC" - which names the
-# symptom and not this.
-for unit in ${UNITS}; do
-  if ! systemctl cat "${unit}" >/dev/null 2>&1; then
-    echo "restart.sh: ${unit} is not installed on this machine; restarting nothing" >&2
-    exit 1
+# --all, so one that is failing right now is there too. An enabled unit is
+# loaded for as long as the target that wants it is.
+others="$(systemctl list-units --all --plain --no-legend 'crucible-collector?*.service' |
+          while read -r unit _; do printf '%s ' "${unit}"; done)"
+set --
+for unit in ${UNITS} ${others}; do
+  if systemctl is-enabled --quiet "${unit}" 2>/dev/null ||
+     systemctl is-active --quiet "${unit}" 2>/dev/null; then
+    set -- "$@" "${unit}"
   fi
 done
+if [ $# -eq 0 ]; then
+  echo "restart.sh: none of ${UNITS} is enabled or running on this machine; restarting nothing" >&2
+  exit 1
+fi
 
-echo "restart.sh: restarting ${UNITS}"
+echo "restart.sh: restarting $*"
 
-# One systemctl call rather than four.
+# One systemctl call rather than several.
 #
 # systemd orders them by their own After= relationships, which is what
-# those declarations are for; four sequential calls would impose this
-# script's order instead, and this script does not know the dependency
-# graph.
-systemctl restart ${UNITS}
+# those declarations are for; sequential calls would impose this script's
+# order instead, and this script does not know the dependency graph.
+systemctl restart "$@"
 
 # And say what is actually running, so journalctl carries the answer
 # rather than only the request.
-for unit in ${UNITS}; do
+for unit in "$@"; do
   printf 'restart.sh: %-28s %s\n' "${unit}" "$(systemctl is-active "${unit}" || true)"
 done

@@ -571,7 +571,7 @@ func TestOnlyTheCollectorMayBindPrivilegedPorts(t *testing.T) {
 		name := filepath.Base(unit)
 		hasCap := strings.Contains(string(body), "AmbientCapabilities=CAP_NET_BIND_SERVICE")
 
-		if name == "crucible-collector.service" {
+		if name == "crucible-collector.service" || name == "crucible-collector@.service" {
 			if !hasCap {
 				t.Error("the collector cannot bind 80/443; it fronts the website")
 			}
@@ -613,6 +613,8 @@ var unitExpectations = map[string]struct {
 }{
 	"crucible-collector.service": {user: "crucible", writes: true,
 		why: "long-running; writes its log tree"},
+	"crucible-collector@.service": {user: "crucible", writes: true,
+		why: "long-running, one per extra site; writes its log tree"},
 	"crucible-beacon.service": {user: "crucible", writes: true,
 		why: "long-running; writes its log tree"},
 	"crucible-analytics-api.service": {user: "crucible", writes: true,

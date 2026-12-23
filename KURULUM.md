@@ -1447,7 +1447,38 @@ olmadan kendi dosyasına ulaşabilmesi için. `r`siz `x`, "adını biliyorsan
 açabilirsin" demektir, "etrafa bakabilirsin" değil.
 
 **Collector'ın farkı:** 443'ü dinlediği için `CAP_NET_BIND_SERVICE` ile
-gelen tek birim odur; diğer beşi hiçbir yetenek istemez.
+gelen tek birim odur (aşağıdaki site başına kopyasıyla birlikte); diğer
+beşi hiçbir yetenek istemez.
+
+### İkinci bir site: ikinci bir collector
+
+Bir collector tek bir site kimliği yazar. Aynı sunucudaki ikinci sitenin
+kendi süreci olur: `crucible-collector@<site>` birimi,
+`collector-<site>.toml` dosyasıyla. Birim `install.sh` ile zaten geldi.
+
+```bash
+# -p: sahiplik ve izin aynı kalsın, servis hesabı okuyabilsin
+cp -p /etc/crucible-analytic/collector.toml /etc/crucible-analytic/collector-magaza.toml
+```
+
+Yeni dosyada dört satırı değiştirin, gerisi aynı kalsın — `ip_hash_key`
+dahil:
+
+- `site_id = "magaza"`
+- `[network] listen_addr`: ilk collector'ınkinden ayrı bir adres
+  (`"203.0.113.11:443"`). `":443"` bütün adresleri tutar, o yüzden ilk
+  dosyada da adres yazmalı.
+- `[network] backend_addr`: bu sitenin sunucusu.
+- `[logging] dir = "/var/log/crucible-analytic/collector-magaza"`: iki
+  süreç aynı günlük dosyasına yazmasın.
+
+```bash
+systemctl enable --now crucible-collector@magaza
+```
+
+Siteyi beacon'a ve panele de tanıtın (§9, Siteler adımı). Sağlık sayfası
+iki collector'ı ayrı satırda gösterir; panelden güncelleme ikisini de
+yeniden başlatır.
 
 ### Log dizini
 
@@ -3048,8 +3079,11 @@ sudo ./release/install.sh
 
 # 3. Servisleri yeniden başlatın. Binary'yi değiştirmek onu
 #    çalıştırmaz; eski süreç eski dosyayla çalışmaya devam eder.
+#    Tırnaklı olan, site başına ek collector'lar içindir; yoksa bir şey
+#    yapmaz.
 sudo systemctl restart crucible-collector crucible-beacon \
-                       crucible-analytics-api crucible-panel
+                       crucible-analytics-api crucible-panel \
+                       'crucible-collector@*'
 
 # 4. Sürümü doğrulayın (servis hesabıyla; aşağıdaki "panelden
 #    güncellemeyi açın" başlığında niye)
@@ -3178,17 +3212,26 @@ içi hiç okunmuyor — hangi birim, hangi yol, hangi sürüm, hiçbiri
 yazmıyor. Bir zil, bir emir değil. Ağdan paket indiren bir programa
 "servisleri durdurabilme" yetkisi vermek istemedik.
 
-**Geri dönüşün ölçüsü** sürecin ayakta olması değil, veritabanına
-**yeniden başlatmadan sonra** kalp atışı yazmış olması. Ayakta durup
-veritabanına bağlanamayan bir collector bu sınavı geçemez. Dördü de
-otuz saniye içinde yazmazsa önceki binary'ler geri konur, tekrar
-başlatılır, tekrar bakılır ve sonuç panele yazılır.
+**Ne yeniden başlatılır:** bu makinede etkin olan ya da çalışan
+birimler, site başına collector'lar dahil. Hiç etkinleştirmediğiniz bir
+servis (yalnız collector ve panel çalıştıran bir makinede beacon) güncelleme
+yüzünden başlatılmaz.
 
-**Site başına collector varsa** yeniden başlatma anında yazmakta olan
-**her** collector beklenir; biri gelmezse güncelleme geri alınır ve
-sonuç onu sitesiyle adlandırır (`collector@magaza`). O anda zaten sessiz
-olan bir collector — kaldırılmış bir sitenin, ya da önceden düşmüş bir
-süreç — beklenmez: yoksa tek bir ölü satır her güncellemeyi geri aldırırdı.
+**Geri dönüşün ölçüsü** sürecin ayakta olması değil, **yeniden
+başlatmadan sonra başlamış** ve veritabanına bunu yazmış olması. Ayakta
+durup veritabanına bağlanamayan bir collector bu sınavı geçemez; hiç
+yeniden başlatılmamış, dakikalık kalp atışını yazmayı sürdüren eski bir
+süreç de geçemez. Güncelleme başlarken yazmakta olan her servis otuz
+saniye içinde geri gelmezse önceki binary'ler geri konur, tekrar
+başlatılır, tekrar bakılır ve sonuç panele yazılır. O anda zaten sessiz
+olan bir servis beklenmez.
+
+**Site başına collector varsa** her biri ayrı ayrı beklenir ve gelmeyen
+sitesiyle adlandırılır (`collector@magaza`).
+
+**Servisler iki makineye dağılmışsa** yeniden başlatıcıyı açmayın. Öbür
+makinedeki servis bu yeniden başlatmayla geri gelmez, ve her güncelleme
+otuz saniye sonra geri alınır.
 
 **Dördü — panel dâhil.** Panel eylül sonuna kadarki sürümlerde kalp
 atışı yazmıyordu, yani bu denetim o sürümlerde her güncellemeyi otuz

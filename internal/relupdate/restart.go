@@ -2,6 +2,7 @@ package relupdate
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -53,7 +54,7 @@ import (
 //
 // The heartbeat is the honest signal: each service writes a row when it
 // starts and every minute after, and writing it requires the database.
-// So a service that has written a row *newer than the restart* has
+// So a service whose row says it *started after the restart* has
 // started, connected and done its job once. Measured: the reporter
 // writes immediately on start rather than after its first tick, so a
 // healthy service produces that row within a second or two - which is
@@ -187,8 +188,14 @@ func (d Doorbell) Since(ctx context.Context) (time.Time, error) {
 	return at, nil
 }
 
-// Healthy waits for every service to write a heartbeat newer than
-// since, and reports which ones did not.
+// ErrNothingWasRunning means no service was reporting when the restart was
+// asked for, so there is nothing whose return would say the new version
+// works.
+var ErrNothingWasRunning = errors.New("relupdate: no service was reporting before the restart, " +
+	"so whether the new version works cannot be told from here")
+
+// Healthy waits for every service that was running at since to start
+// again, and reports which ones did not.
 //
 // since must come from Since, not from this machine; see there.
 //
@@ -205,11 +212,15 @@ func (d Doorbell) Healthy(ctx context.Context, since time.Time) ([]string, error
 		if err != nil {
 			return nil, fmt.Errorf("relupdate: reading the heartbeat: %w", err)
 		}
-		missing = waitingFor(rows, since)
-		if len(missing) == 0 {
+		var any bool
+		missing, any = waitingFor(rows, since)
+		if any && len(missing) == 0 {
 			return nil, nil
 		}
 		if !d.now().Before(deadline) {
+			if !any {
+				return nil, ErrNothingWasRunning
+			}
 			// A copy, because missing is reused above and the caller
 			// keeps this.
 			out := append([]string(nil), missing...)
@@ -252,26 +263,25 @@ func (d Doorbell) poll() time.Duration {
 	return time.Second
 }
 
-// waitingFor is what Healthy is still waiting for: the processes that
-// have not written since the restart, among those it should wait for.
+// waitingFor is what Healthy is still waiting for: the processes that were
+// running when the restart began and have not started again since. any is
+// false when there was no process to wait for at all.
 //
-// # Every instance that was alive (W3)
+// # Started, not merely written
 //
-// A role can run more than once - a collector per site - and every one
-// of them was restarted, so every one must come back. But only the ones
-// that were writing when the restart began: an instance that went quiet
-// before it, a collector for a site that is no longer served, will not
-// come back because of this restart, and waiting for it would roll back
-// every update for as long as its row is kept.
+// A heartbeat newer than the restart is what a process writes that nobody
+// restarted, too: it writes one every minute. A collector the restarter
+// did not know of went on running the old binary and counted as back. The
+// row says when its process started, on the database's clock like since,
+// and only a start since the restart is a process coming back.
 //
-// The first version kept one beat per role in a map, overwritten in
-// heartbeat.Read's order - newest first - so it held the oldest
-// instance's, and one long-dead instance was enough to make every update
-// fail.
+// # Every instance that was running, and nothing else (W3)
 //
-// And at least one row per role must be new: a role with no row at all,
-// or with only rows that went quiet before the restart, did not come
-// back, and it is named by its role.
+// A role can run more than once - a collector per site - and every one of
+// them has to come back. One that went quiet before the restart, or a role
+// this machine never ran, is not waited for: a deployment of a collector
+// and a panel would otherwise never finish an update, because the beacon
+// it does not have did not come back.
 //
 // # A build that writes the role's own row
 //
@@ -287,31 +297,26 @@ func (d Doorbell) poll() time.Duration {
 // What this cannot see: before instances, two collectors on a host wrote
 // one row between them, so a restart from such a build cannot know there
 // were two. The first one back stands for both - as it did before.
-func waitingFor(rows []heartbeat.Beat, since time.Time) []string {
-	var missing []string
+func waitingFor(rows []heartbeat.Beat, since time.Time) (missing []string, any bool) {
 	for _, role := range HealthServices {
-		var back, ownRowBack bool
+		var ownRowBack bool
 		var stillOut []string
 		for _, b := range rows {
 			if b.Service != role {
 				continue
 			}
-			if b.BeatAt.After(since) {
-				back = true
+			switch {
+			case b.StartedAt.After(since):
+				any = true
 				ownRowBack = ownRowBack || b.Instance == ""
-				continue
-			}
-			if !b.Stale(since, heartbeat.DefaultInterval) {
+			case !b.Stale(since, heartbeat.DefaultInterval):
+				any = true
 				stillOut = append(stillOut, b.Key())
 			}
 		}
-		switch {
-		case ownRowBack:
-		case len(stillOut) > 0:
+		if !ownRowBack {
 			missing = append(missing, stillOut...)
-		case !back:
-			missing = append(missing, role)
 		}
 	}
-	return missing
+	return missing, any
 }

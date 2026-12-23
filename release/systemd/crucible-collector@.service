@@ -1,0 +1,55 @@
+# One more collector, for one more site on the same machine:
+#
+#   crucible-collector@magaza  reads  /etc/crucible-analytic/collector-magaza.toml
+#
+# The collector stamps one site id on every row, so a second site needs a
+# second process with its own file, address and backend (KURULUM.md,
+# "İkinci bir site"). The panel's update restarts every one of these that
+# is enabled; a unit copied under another name is found too, as long as
+# the name starts with crucible-collector.
+#
+# Every directive is crucible-collector.service's, and a test keeps the
+# two alike. The reasons are written there.
+[Unit]
+Description=Crucible Analytic collector (%i)
+Documentation=file:/opt/crucible-analytic/KURULUM.md
+After=network-online.target postgresql.service
+Wants=network-online.target
+StartLimitBurst=5
+StartLimitIntervalSec=60
+
+[Service]
+Type=simple
+User=crucible
+Group=crucible
+ExecStart=/opt/crucible-analytic/bin/collector -config /etc/crucible-analytic/collector-%i.toml
+Restart=always
+RestartSec=2s
+
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+RestrictNamespaces=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+RemoveIPC=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+
+ReadWritePaths=/var/log/crucible-analytic /var/lib/crucible-analytic
+
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+
+[Install]
+WantedBy=multi-user.target

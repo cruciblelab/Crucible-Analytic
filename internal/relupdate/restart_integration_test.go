@@ -11,6 +11,7 @@ package relupdate
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -48,13 +49,16 @@ import (
 // So the fixture writes what a service writes, and the tests get the
 // before and after they need by *ordering* rather than by arithmetic:
 // beat before Since for a stale row, after it for a fresh one.
+//
+// The first row a process writes: it has just started. The ones after it
+// carry the same started_at, which waitingfor_test.go has.
 func beat(t *testing.T, role string) {
 	t.Helper()
 	pool := testdb.Pool(t, role)
 	if _, err := pool.Exec(context.Background(), `
 		INSERT INTO service_heartbeat (service, version, started_at, beat_at, counters)
 		VALUES (current_user, 'test', now(), now(), '{}'::jsonb)
-		ON CONFLICT (service) DO UPDATE SET beat_at = now()`); err != nil {
+		ON CONFLICT (service) DO UPDATE SET started_at = now(), beat_at = now()`); err != nil {
 		t.Fatalf("writing a heartbeat as %s: %v", role, err)
 	}
 }
@@ -210,6 +214,7 @@ func TestEveryServiceHasToReportBackNotJustOne(t *testing.T) {
 	nothingIsComing(&d)
 	ctx := context.Background()
 
+	allBeat(t)
 	since := clockOf(t, d)
 	// Only the panel comes back.
 	beat(t, testdb.Panel)
@@ -279,6 +284,42 @@ func TestEveryServiceReportingIsAccepted(t *testing.T) {
 	}
 	if len(missing) > 0 {
 		t.Errorf("every service reported back and %v were still called missing", missing)
+	}
+}
+
+// TestAServiceThisDeploymentDoesNotRunIsNotWaitedFor: a collector and a
+// panel, with no beacon and no read API. The restart used to wait for all
+// four, so this deployment's every update was undone after thirty seconds.
+//
+// And with nothing running at all there is no evidence either way, which
+// is its own answer: neither "everything came back" nor a list of names.
+func TestAServiceThisDeploymentDoesNotRunIsNotWaitedFor(t *testing.T) {
+	pool := testdb.Pool(t, testdb.SchemaAdmin)
+	d, _ := doorbellIn(t, pool)
+	nothingIsComing(&d)
+	ctx := context.Background()
+	none := func() {
+		if _, err := testdb.Admin(t).Exec(ctx, `DELETE FROM service_heartbeat`); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	none()
+	beat(t, testdb.Collector)
+	beat(t, testdb.Panel)
+	since := clockOf(t, d)
+	if missing, err := d.Healthy(ctx, since); err != nil || strings.Join(missing, ",") != "collector,panel_user" {
+		t.Errorf("before they are back, missing is %v (%v)", missing, err)
+	}
+	beat(t, testdb.Collector)
+	beat(t, testdb.Panel)
+	if missing, err := d.Healthy(ctx, since); err != nil || len(missing) > 0 {
+		t.Errorf("both services of this deployment are back and %v is missing (%v)", missing, err)
+	}
+
+	none()
+	if missing, err := d.Healthy(ctx, clockOf(t, d)); !errors.Is(err, ErrNothingWasRunning) {
+		t.Errorf("with no service running the answer is %v, %v", missing, err)
 	}
 }
 
