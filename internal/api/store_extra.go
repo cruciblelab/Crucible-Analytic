@@ -40,8 +40,8 @@ func (s *Store) Overview(ctx context.Context, sites []string, from, to time.Time
 		      AND ($3::text[] IS NULL OR site_id = ANY($3))
 		),
 		per_ip AS (
-		    SELECT site_id, ip, max(bot_score) AS peak_score
-		    FROM scoped GROUP BY site_id, ip
+		    SELECT site_id, `+addressKey+`, max(bot_score) AS peak_score
+		    FROM scoped GROUP BY site_id, `+addressKey+`
 		),
 		ip_counts AS (
 		    SELECT site_id,
@@ -104,11 +104,11 @@ type JA4Stat struct {
 func (s *Store) JA4s(ctx context.Context, siteID string, from, to time.Time, limit, offset, botScoreMin int) ([]JA4Stat, int, error) {
 	rows, err := s.pool.Query(ctx, `
 		WITH per_ip AS (
-		    SELECT ip, `+representativeJA4+` AS ja4,
+		    SELECT `+addressKey+`, `+representativeJA4+` AS ja4,
 		           bool_or(is_known_bot_ja4) AS known_bot, max(bot_score) AS peak_score
 		    FROM traffic_snapshots
 		    WHERE site_id = $1 AND time >= $2 AND time < $3
-		    GROUP BY ip
+		    GROUP BY `+addressKey+`
 		),
 		grouped AS (
 		    SELECT ja4, bool_or(known_bot) AS known_bot, count(*) AS ips,
@@ -156,10 +156,10 @@ type ScoreBucket struct {
 func (s *Store) ScoreDistribution(ctx context.Context, siteID string, from, to time.Time) ([]ScoreBucket, error) {
 	rows, err := s.pool.Query(ctx, `
 		WITH per_ip AS (
-		    SELECT ip, max(bot_score) AS peak_score
+		    SELECT `+addressKey+`, max(bot_score) AS peak_score
 		    FROM traffic_snapshots
 		    WHERE site_id = $1 AND time >= $2 AND time < $3
-		    GROUP BY ip
+		    GROUP BY `+addressKey+`
 		)
 		-- least(...,9) folds a score of exactly 100 into the top band
 		-- rather than creating an eleventh bucket holding only that value.

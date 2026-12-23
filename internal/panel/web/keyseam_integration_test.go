@@ -97,6 +97,8 @@ func TestThePageSaysWhenAWindowSpansAModeChange(t *testing.T) {
 	lang := srv.Renderer.Catalogs().Base()
 	seam := shown(lang.T("pano.kesisim.dikis"))
 	disagree := shown(lang.T("pano.kesisim.kip_ayrisiyor"))
+	// The two address cards count both forms too, and everybody sees them.
+	cards := shown(lang.T("pano.kart.karisik"))
 
 	// One server, several accounts is the rule here: setupTestServer
 	// holds testdb.AccountsLock until the test ends, so a second call
@@ -138,6 +140,9 @@ func TestThePageSaysWhenAWindowSpansAModeChange(t *testing.T) {
 			}
 			if strings.Contains(body, disagree) {
 				t.Error("the page says the two writers disagree while they agree")
+			}
+			if strings.Contains(body, cards) {
+				t.Error("the cards say one visitor may be counted twice in a window that has one mode")
 			}
 			// The section did draw - otherwise the two assertions above
 			// are satisfied by a page with no crossover section at all,
@@ -187,6 +192,9 @@ func TestThePageSaysWhenAWindowSpansAModeChange(t *testing.T) {
 		body := page()
 		if !strings.Contains(body, seam) {
 			t.Fatal("the window holds addresses keyed both ways and the page says nothing")
+		}
+		if n := strings.Count(body, cards); n != 2 {
+			t.Errorf("%d card(s) say the window counts both forms, want the human and the bot card", n)
 		}
 
 		// Above the numbers, not below them. The notice says the

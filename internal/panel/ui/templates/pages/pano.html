@@ -101,6 +101,9 @@ carries the margin. */}}
 {{- else}}
 <p class="kart-deger">{{.Value}}</p>
 {{- end}}
+{{- if .MixedText}}
+<p class="kart-pay">{{.MixedText}}</p>
+{{- end}}
 <p class="ipucu">{{.Help}}</p>
 </article>
 {{- end}}

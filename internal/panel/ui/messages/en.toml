@@ -802,6 +802,7 @@ reddedildi = "The analytics service did not recognise this panel. That is a conf
 
 [metin.pano.kart]
 yaklasik = "An estimate, standard margin ±%s. A shorter range is counted exactly."
+karisik = "The address storage setting changed during this period: part of it counts networks and part of it single addresses, so one visitor may be counted twice."
 
 [metin.pano.kart.ziyaretci]
 baslik = "Visitors"
@@ -821,11 +822,11 @@ aciklama = "The share of sessions that saw one page and left."
 
 [metin.pano.kart.insan]
 baslik = "Human traffic"
-aciklama = "Distinct addresses that connected to your server and were not judged to be bots. This number needs no JavaScript — it is measured even where the snippet never runs."
+aciklama = "Distinct addresses that connected to your server and were not judged to be bots. This number needs no JavaScript — it is measured even where the snippet never runs. With masked address storage (the default), everyone on one network counts as one address."
 
 [metin.pano.kart.bot]
 baslik = "Bot traffic"
-aciklama = "Connections judged to be automated. Search engines are in here too; not all of them are unwelcome."
+aciklama = "Distinct addresses judged to be automated. Search engines are in here too; not all of them are unwelcome."
 
 [metin.pano.bos.kurulmamis]
 beacon = "No measurements have ever arrived for this site. Counting pageviews needs the snippet embedded in your pages."

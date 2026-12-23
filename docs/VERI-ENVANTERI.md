@@ -134,9 +134,10 @@ yoktur — temizlenecek bir şey hiç oluşmaz.
 2. Ülke/operatör çözümlemesi yapar — maskeli adresten çözümlenseydi
    sonuç ziyaretçinin değil, ağ bloğunun kaydına ait olurdu.
 
-**Maskelemenin bedeli, açıkça:** iki veri kaynağını birleştiren analiz
-(collector ↔ beacon) /24 çözünürlüğünde çalışır. Aynı /24 içindeki iki
-farklı ziyaretçi bu birleşimde tek satır gibi görünebilir. Panel bunu
+**Maskelemenin bedeli, açıkça:** collector'ın kayıtlarından çıkan her
+adres sayısı (insan ve bot trafiği, ülkeler, ağlar) ve iki veri kaynağını
+birleştiren analiz (collector ↔ beacon) /24 çözünürlüğünde çalışır. Aynı
+/24 içindeki iki farklı ziyaretçi bunlarda tek adres sayılır. Panel bunu
 gizlemez; ilgili görünümler "bu kurulumda IP maskeleme açık" der.
 
 **Geriye dönük değildir.** Mod değiştiğinde eski satırlar olduğu gibi

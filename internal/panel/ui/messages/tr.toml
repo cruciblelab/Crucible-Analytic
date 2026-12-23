@@ -840,6 +840,7 @@ reddedildi = "Analitik servisi bu paneli tanımadı. Bu bir veri sorunu değil, 
 
 [metin.pano.kart]
 yaklasik = "Yaklaşık sayı, standart pay ±%s. Daha kısa bir aralıkta tam olarak sayılır."
+karisik = "Adres saklama ayarı bu dönemde değişmiş: bir bölümünde ağlar, bir bölümünde tek tek adresler sayılıyor; aynı ziyaretçi iki kez sayılmış olabilir."
 
 [metin.pano.kart.ziyaretci]
 baslik = "Ziyaretçi"
@@ -859,11 +860,11 @@ aciklama = "Tek sayfa görüp ayrılan oturumların oranı."
 
 [metin.pano.kart.insan]
 baslik = "İnsan trafiği"
-aciklama = "Sunucunuza bağlanan ve bot olmadığı değerlendirilen farklı adres sayısı. Bu sayı JavaScript gerektirmez — snippet çalışmasa da ölçülür."
+aciklama = "Sunucunuza bağlanan ve bot olmadığı değerlendirilen farklı adres sayısı. Bu sayı JavaScript gerektirmez — snippet çalışmasa da ölçülür. Adresler maskeli saklanıyorsa (varsayılan) aynı ağdan gelenler tek adres sayılır."
 
 [metin.pano.kart.bot]
 baslik = "Bot trafiği"
-aciklama = "Otomatik olduğu değerlendirilen bağlantılar. Arama motorları da buraya girer; hepsi kötü niyetli değildir."
+aciklama = "Otomatik olduğu değerlendirilen farklı adres sayısı. Arama motorları da buraya girer; hepsi kötü niyetli değildir."
 
 [metin.pano.bos.kurulmamis]
 beacon = "Bu site için henüz hiç ölçüm gelmedi. Sayfa görüntüleme sayabilmek için sitenize snippet'in eklenmiş olması gerekiyor."

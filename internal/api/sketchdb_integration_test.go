@@ -320,10 +320,10 @@ func (f *sketchFixture) Seed(t *testing.T, rows []sketchRow) {
 	for _, r := range rows {
 		if _, err := f.Collector.Exec(context.Background(), `
 			INSERT INTO traffic_snapshots
-			    (time, site_id, ip, ja4, prev_window_count, curr_window_count,
+			    (time, site_id, ip, ip_hash, ja4, prev_window_count, curr_window_count,
 			     request_rate, bot_score)
-			VALUES ($1, $2, $3::inet, '', 0, 1, 1.0, $4)`,
-			r.At, f.Site, r.IP, r.Score,
+			VALUES ($1, $2, $3::inet, $4, '', 0, 1, 1.0, $5)`,
+			r.At, f.Site, r.IP, nilIfEmpty(r.Token), r.Score,
 		); err != nil {
 			t.Fatalf("seeding %s at %s: %v", r.IP, r.At, err)
 		}
@@ -335,6 +335,8 @@ type sketchRow struct {
 	IP    string
 	At    time.Time
 	Score int
+	// Token is what full mode stores beside the network. Empty is masked.
+	Token []byte
 }
 
 // Refresh materializes the sketches and fails the test if it could not.

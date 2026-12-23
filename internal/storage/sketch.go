@@ -48,6 +48,21 @@ import (
 // succeeds.
 const SketchPrecision = 65536
 
+// SketchKey is the address a sketch counts, over the columns ip and
+// ip_hash: the token in full mode and the masked network otherwise, the
+// same two forms every exact count of addresses groups by.
+//
+// A token is written as an address because sketches of two types cannot
+// be merged ("mismatched types") and the networks are inet. It lands in
+// a range no client has, so it is never mistaken for a network. Eight of
+// its sixteen bytes are enough: at ten million visitors two sharing them
+// is a one in 370.000 chance, and one visitor out.
+//
+// A row without a token gives exactly ip, so masked days produce the
+// sketch they always did.
+const SketchKey = `COALESCE('ffff:ffff:ffff:ffff:8000::'::inet +
+	('x' || encode(substr(ip_hash, 1, 8), 'hex'))::bit(64)::bigint, ip)`
+
 // SketchBucket is the width of one stored sketch: one UTC day.
 //
 // # Why a day, when traffic_rollup needed quarter-hours
@@ -276,15 +291,15 @@ func (s *Sketch) Refresh(ctx context.Context, siteID string) (SketchReport, erro
 		INSERT INTO visitor_sketch (site_id, day, ips, bot_ips)
 		WITH per_ip_day AS (
 		    SELECT time_bucket($4::interval, time) AS day,
-		           ip,
+		           ip, ip_hash,
 		           max(bot_score) AS peak
 		      FROM traffic_snapshots
 		     WHERE site_id = $1 AND time >= $2 AND time < $3
-		     GROUP BY 1, 2
+		     GROUP BY 1, 2, 3
 		)
 		SELECT $1, day,
-		       hyperloglog($5::int, ip),
-		       hyperloglog($5::int, ip) FILTER (WHERE peak >= $6)
+		       hyperloglog($5::int, `+SketchKey+`),
+		       hyperloglog($5::int, `+SketchKey+`) FILTER (WHERE peak >= $6)
 		  FROM per_ip_day
 		 GROUP BY day
 		ON CONFLICT (site_id, day) DO UPDATE SET

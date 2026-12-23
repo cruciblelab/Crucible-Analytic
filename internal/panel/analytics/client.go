@@ -171,6 +171,11 @@ type Summary struct {
 	VisitorCounts     string  `json:"visitor_counts"`
 	VisitorCountError float64 `json:"visitor_count_error"`
 
+	// AddressFormsMixed says the range holds rows from both sides of a
+	// privacy.ip_storage change, so the three figures above count networks
+	// on one side of it and single addresses on the other.
+	AddressFormsMixed bool `json:"address_forms_mixed"`
+
 	PeakRequestRate    float64 `json:"peak_request_rate"`
 	PeakWindowRequests int     `json:"peak_window_requests"`
 

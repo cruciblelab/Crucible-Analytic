@@ -112,6 +112,8 @@ func (s *Store) rowBudget() int {
 type visitors struct {
 	Unique, Bot, Human int
 	Method             VisitorCountMethod
+	// Mixed is Summary.AddressFormsMixed for these figures.
+	Mixed bool
 }
 
 // sketchSpan is the part of [from, to) the sketches may answer for: the
@@ -158,6 +160,17 @@ func dayUp(t time.Time) time.Time {
 	return dayDown(t).Add(24 * time.Hour)
 }
 
+// addressKey is what every count of addresses groups by: one group per
+// visitor in full mode, where the token tells two addresses on a network
+// apart, and one per network in masked mode, where ip_hash is always
+// NULL and adds nothing.
+//
+// The pair rather than joinKey, because a token determines its network
+// and so the groups are the same ones, without a function call per row.
+// ip first, for the queries that sort: a masked window would otherwise
+// compare two NULLs before every comparison that decides something.
+const addressKey = `ip, ip_hash`
+
 // The two statements the visitor figures come from.
 const (
 	// exactVisitors is the definition: one row per address, its peak
@@ -168,13 +181,15 @@ const (
 	// erase the fact that it happened.
 	exactVisitors = `
 		WITH per_ip AS (
-		    SELECT ip, max(bot_score) AS peak_score
+		    SELECT ` + addressKey + `, max(bot_score) AS peak_score
 		      FROM traffic_snapshots
 		     WHERE site_id = $1 AND time >= $2 AND time < $3
-		     GROUP BY ip
+		     GROUP BY ` + addressKey + `
 		)
-		SELECT (SELECT count(*) FROM per_ip),
-		       (SELECT count(*) FROM per_ip WHERE peak_score >= $4)`
+		SELECT count(*),
+		       count(*) FILTER (WHERE peak_score >= $4),
+		       count(ip_hash) > 0 AND count(ip_hash) < count(*)
+		  FROM per_ip`
 
 	// estimatedVisitors merges the stored days with the ragged ends.
 	//
@@ -193,23 +208,36 @@ const (
 	// and distinct_count() of NULL is NULL - which the caller reads as
 	// zero. So a range with no ragged end, a day with no bots, and a
 	// site with no rows at all take the same path as everything else.
+	//
+	// # Why the last column looks at two rows only
+	//
+	// A sketch does not say what went into it, and reading the range to
+	// find out is the cost this path exists to avoid. The first and the
+	// last row differ whenever the setting changed once in between.
 	estimatedVisitors = `
 		WITH edge_ip AS (
-		    SELECT ip, max(bot_score) AS peak
+		    SELECT ` + addressKey + `, max(bot_score) AS peak
 		      FROM traffic_snapshots
 		     WHERE site_id = $1
 		       AND ((time >= $2 AND time < $3) OR (time >= $4 AND time < $5))
-		     GROUP BY ip
+		     GROUP BY ` + addressKey + `
 		), parts AS (
 		    SELECT ips, bot_ips
 		      FROM visitor_sketch
 		     WHERE site_id = $1 AND day >= $6 AND day < $7
 		    UNION ALL
-		    SELECT hyperloglog($8::int, ip),
-		           hyperloglog($8::int, ip) FILTER (WHERE peak >= $9)
+		    SELECT hyperloglog($8::int, ` + storage.SketchKey + `),
+		           hyperloglog($8::int, ` + storage.SketchKey + `) FILTER (WHERE peak >= $9)
 		      FROM edge_ip
 		)
-		SELECT distinct_count(rollup(ips)), distinct_count(rollup(bot_ips))
+		SELECT distinct_count(rollup(ips)), distinct_count(rollup(bot_ips)),
+		       (SELECT ip_hash IS NULL FROM traffic_snapshots
+		         WHERE site_id = $1 AND time >= $2 AND time < $5
+		         ORDER BY time LIMIT 1)
+		       IS DISTINCT FROM
+		       (SELECT ip_hash IS NULL FROM traffic_snapshots
+		         WHERE site_id = $1 AND time >= $2 AND time < $5
+		         ORDER BY time DESC LIMIT 1)
 		  FROM parts`
 )
 
@@ -239,7 +267,7 @@ func (s *Store) visitorsOver(ctx context.Context, siteID string, from, to time.T
 		var out visitors
 		out.Method = VisitorCountExact
 		if err := s.pool.QueryRow(ctx, exactVisitors,
-			siteID, from, to, botScoreMin).Scan(&out.Unique, &out.Bot); err != nil {
+			siteID, from, to, botScoreMin).Scan(&out.Unique, &out.Bot, &out.Mixed); err != nil {
 			return visitors{}, fmt.Errorf("api: visitor counts: %w", err)
 		}
 		out.Human = out.Unique - out.Bot
@@ -253,14 +281,13 @@ func (s *Store) visitorsOver(ctx context.Context, siteID string, from, to time.T
 	// appears in, which is exactly what a distinct count cannot do by
 	// addition and why this table exists.
 	var unique, bot *int
+	out := visitors{Method: VisitorCountEstimated}
 	if err := s.pool.QueryRow(ctx, estimatedVisitors,
 		siteID, from, dayFrom, dayTo, to, dayFrom, dayTo,
 		storage.SketchPrecision, botScoreMin,
-	).Scan(&unique, &bot); err != nil {
+	).Scan(&unique, &bot, &out.Mixed); err != nil {
 		return visitors{}, fmt.Errorf("api: visitor estimate: %w", err)
 	}
-
-	out := visitors{Method: VisitorCountEstimated}
 	if unique != nil {
 		out.Unique = *unique
 	}

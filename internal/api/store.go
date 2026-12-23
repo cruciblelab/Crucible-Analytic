@@ -315,6 +315,12 @@ type Summary struct {
 	// side that used it.
 	VisitorCountError float64 `json:"visitor_count_error"`
 
+	// AddressFormsMixed says that privacy.ip_storage changed inside the
+	// range. Rows from before the change count as networks and rows from
+	// after it as single addresses, and nothing can match the two, so a
+	// visitor present on both sides is in UniqueIPs twice.
+	AddressFormsMixed bool `json:"address_forms_mixed"`
+
 	// PeakRequestRate and AvgRequestRate are in requests/second, taken
 	// across the sampled snapshots - exact as sample statistics.
 	PeakRequestRate float64 `json:"peak_request_rate"`
@@ -414,7 +420,7 @@ func (s *Store) Summary(ctx context.Context, siteID string, from, to time.Time, 
 		return Summary{}, err
 	}
 	out.UniqueIPs, out.BotIPs, out.HumanIPs = seen.Unique, seen.Bot, seen.Human
-	out.VisitorCounts = seen.Method
+	out.VisitorCounts, out.AddressFormsMixed = seen.Method, seen.Mixed
 	if seen.Method == VisitorCountEstimated {
 		out.VisitorCountError = VisitorSketchRelativeError
 	}
@@ -463,10 +469,10 @@ func (s *Store) Timeseries(ctx context.Context, siteID string, from, to time.Tim
 	// request. zone travels the same way.
 	rows, err := s.pool.Query(ctx, `
 		WITH per_ip_bucket AS (
-		    SELECT time_bucket($4::interval, time, $6::text) AS bucket, ip, max(bot_score) AS peak_score
+		    SELECT time_bucket($4::interval, time, $6::text) AS bucket, `+addressKey+`, max(bot_score) AS peak_score
 		    FROM traffic_snapshots
 		    WHERE site_id = $1 AND time >= $2 AND time < $3
-		    GROUP BY bucket, ip
+		    GROUP BY bucket, `+addressKey+`
 		),
 		per_bucket_rate AS (
 		    SELECT time_bucket($4::interval, time, $6::text) AS bucket,
@@ -530,6 +536,12 @@ type IPStat struct {
 // TopIPs returns the highest-scoring IPs for a site over [from, to),
 // most suspicious first, alongside the total number of distinct IPs so a
 // caller can page through them.
+//
+// One row is one stored address, which is a network in both modes of
+// privacy.ip_storage - so in full mode the total is lower than the
+// summary's unique_ips. Rows per token would show the same address several
+// times with nothing to tell them apart, and /ips/{ip}, which a row leads
+// to, answers for the address.
 func (s *Store) TopIPs(ctx context.Context, siteID string, from, to time.Time, limit, offset int) ([]IPStat, int, error) {
 	// Two passes over the window, and the second one is small (O4c).
 	//
@@ -655,10 +667,10 @@ type GroupStat struct {
 func (s *Store) Countries(ctx context.Context, siteID string, from, to time.Time, limit, offset, botScoreMin int) ([]GroupStat, int, error) {
 	rows, err := s.pool.Query(ctx, `
 		WITH per_ip AS (
-		    SELECT ip, max(country) AS country, max(bot_score) AS peak_score
+		    SELECT `+addressKey+`, max(country) AS country, max(bot_score) AS peak_score
 		    FROM traffic_snapshots
 		    WHERE site_id = $1 AND time >= $2 AND time < $3
-		    GROUP BY ip
+		    GROUP BY `+addressKey+`
 		),
 		grouped AS (
 		    SELECT country, count(*) AS ips,
@@ -684,10 +696,10 @@ func (s *Store) Countries(ctx context.Context, siteID string, from, to time.Time
 func (s *Store) ASNs(ctx context.Context, siteID string, from, to time.Time, limit, offset, botScoreMin int) ([]GroupStat, int, error) {
 	rows, err := s.pool.Query(ctx, `
 		WITH per_ip AS (
-		    SELECT ip, max(asn) AS asn, max(asn_org) AS asn_org, max(bot_score) AS peak_score
+		    SELECT `+addressKey+`, max(asn) AS asn, max(asn_org) AS asn_org, max(bot_score) AS peak_score
 		    FROM traffic_snapshots
 		    WHERE site_id = $1 AND time >= $2 AND time < $3
-		    GROUP BY ip
+		    GROUP BY `+addressKey+`
 		),
 		grouped AS (
 		    SELECT asn, max(asn_org) AS asn_org, count(*) AS ips,

@@ -250,6 +250,9 @@ type cardView struct {
 	// estimate is exactly the thing they would want to have known.
 	Approx     bool
 	ApproxText string
+	// MixedText says that the period holds both forms of a stored address,
+	// so one visitor may be in Value twice. Empty when it holds one.
+	MixedText string
 }
 
 // dashboardPage is Data for the template.
@@ -499,6 +502,12 @@ func (s *Server) dashboardData(ctx context.Context, lang *ui.Language,
 				view.Approx = true
 				view.ApproxText = lang.Tf("pano.kart.yaklasik",
 					f.Percent(board.Traffic.VisitorCountError, 2))
+			}
+			// The cards that can be estimates are the ones that count
+			// addresses - a test derives that set - so the same condition
+			// finds them here.
+			if def.Estimated != nil && board.Traffic.AddressFormsMixed {
+				view.MixedText = lang.T("pano.kart.karisik")
 			}
 		} else {
 			view.EmptyText = lang.T("pano.bos." + string(view.Empty) + "." + string(def.Source))
