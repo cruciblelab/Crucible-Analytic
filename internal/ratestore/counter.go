@@ -26,7 +26,9 @@ func (c *Counter) Add(now time.Time, size time.Duration) float64 {
 }
 
 // Idle reports whether the window would have emptied by now: two whole
-// windows since the current one began, so a table can forget it.
+// windows since the current one began, so a table can forget it. So can it
+// a window the clock was set back from, which the next event would empty.
 func (c Counter) Idle(now time.Time, size time.Duration) bool {
-	return now.Sub(c.start) >= 2*size
+	elapsed := now.Sub(c.start)
+	return elapsed >= 2*size || setBack(elapsed, size)
 }

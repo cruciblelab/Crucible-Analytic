@@ -102,7 +102,7 @@ func (s *MemoryRateStore) Snapshot(since, now time.Time) []Snapshot {
 // forever, since only the *previous* window's count is ever weighted down.
 func rotatedCounts(prevCount, currCount int, windowStart, now time.Time, windowSize time.Duration) (newPrev, newCurr int, newWindowStart time.Time) {
 	switch elapsed := now.Sub(windowStart); {
-	case elapsed >= 2*windowSize:
+	case elapsed >= 2*windowSize, setBack(elapsed, windowSize):
 		return 0, 0, now.Truncate(windowSize)
 	case elapsed >= windowSize:
 		return currCount, 0, windowStart.Add(windowSize)
@@ -113,6 +113,18 @@ func rotatedCounts(prevCount, currCount int, windowStart, now time.Time, windowS
 		// order and timestamp order disagree; treat it as no rotation.
 		return prevCount, currCount, windowStart
 	}
+}
+
+// setBack reports whether a window lies so far ahead of the clock that the
+// clock was set back, rather than two callers having read it in one order
+// and arrived in the other. Without the difference being made, the window
+// stands still until the clock has caught up with it and holds everything
+// counted until then.
+//
+// The second is for windows shorter than one: a caller can wait that long
+// for a lock or a processor.
+func setBack(elapsed, windowSize time.Duration) bool {
+	return elapsed < -max(windowSize, time.Second)
 }
 
 // windowStatsAt computes the weighted sliding-window rate estimate,

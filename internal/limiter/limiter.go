@@ -326,7 +326,10 @@ func (c *globalRateCounter) rate(now time.Time) float64 {
 // reporting a stale, undecayed rate forever).
 func rotate(prevCount, currCount int, windowStart, now time.Time, windowSize time.Duration) (newPrev, newCurr int, newWindowStart time.Time) {
 	switch elapsed := now.Sub(windowStart); {
-	case elapsed >= 2*windowSize:
+	case elapsed >= 2*windowSize, elapsed < -max(windowSize, time.Second):
+		// The second case is a clock that was set back, also as there: a
+		// window that stood still until the clock caught up with it would
+		// keep a full limit full.
 		return 0, 0, now.Truncate(windowSize)
 	case elapsed >= windowSize:
 		return currCount, 0, windowStart.Add(windowSize)
