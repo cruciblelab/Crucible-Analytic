@@ -1591,8 +1591,10 @@ if [ "${DRY_RUN}" -eq 0 ] && [ "${WANT_SYSTEMD}" -eq 1 ]; then
   # rewrite it: a compromised panel that could edit panel.toml could
   # point the next restart at a database of its choosing. root stays the
   # owner and the group gets read access, which is the whole of what a
-  # service needs.
-  chgrp "${CONF_GROUP}" "${CONF_DIR}"
+  # service needs. Said rather than assumed: the guide used to hand these
+  # files to the service account, and an owner may rewrite and read
+  # whatever the group is.
+  chown "root:${CONF_GROUP}" "${CONF_DIR}"
   # 0750 now, where it used to be 0751.
   #
   # The last digit was there because the two accounts were in no group
@@ -1605,10 +1607,11 @@ if [ "${DRY_RUN}" -eq 0 ] && [ "${WANT_SYSTEMD}" -eq 1 ]; then
   # Both accounts are in the group, so both traverse and both list.
   # Nothing else does, which is what 0 in the last place says.
   chmod 0750 "${CONF_DIR}"
-  for f in collector.toml beacon.toml analytics-api.toml panel.toml; do
-    [ -f "${CONF_DIR}/${f}" ] || continue
-    chgrp "${CONF_GROUP}" "${CONF_DIR}/${f}"
-    chmod 0640 "${CONF_DIR}/${f}"
+  # And one collector per extra site, collector-<site>.toml.
+  for f in "${CONF_DIR}"/{collector,beacon,analytics-api,panel}.toml "${CONF_DIR}"/collector-*.toml; do
+    [ -f "${f}" ] || continue
+    chown "root:${CONF_GROUP}" "${f}"
+    chmod 0640 "${f}"
   done
 
   # ip_hash_key is in the group too, and it used to be root-only.
@@ -1630,7 +1633,7 @@ if [ "${DRY_RUN}" -eq 0 ] && [ "${WANT_SYSTEMD}" -eq 1 ]; then
   # TestTheIPKeyIsNoMoreExposedThanTheFilesThatAlreadyCarryIt measures
   # rather than assumes.
   if [ -f "${CONF_DIR}/ip_hash_key" ]; then
-    chgrp "${CONF_GROUP}" "${CONF_DIR}/ip_hash_key"
+    chown "root:${CONF_GROUP}" "${CONF_DIR}/ip_hash_key"
     chmod 0640 "${CONF_DIR}/ip_hash_key"
   fi
 
@@ -1648,7 +1651,7 @@ if [ "${DRY_RUN}" -eq 0 ] && [ "${WANT_SYSTEMD}" -eq 1 ]; then
   # configuration and in this script. What must not leak is the
   # contents, and 0640 root:${RUN_AS_UPGRADER} is what withholds it.
   if [ -f "${CONF_DIR}/upgrader.toml" ]; then
-    chgrp "${RUN_AS_UPGRADER}" "${CONF_DIR}/upgrader.toml"
+    chown "root:${RUN_AS_UPGRADER}" "${CONF_DIR}/upgrader.toml"
     chmod 0640 "${CONF_DIR}/upgrader.toml"
   fi
 

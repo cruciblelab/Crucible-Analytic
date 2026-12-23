@@ -1097,20 +1097,22 @@ yalnız kendi sitesini listeleyin.
 
 ## 6. Yapılandırma dosyaları
 
-Dört örnek dosya var; kopyalayıp düzenleyin:
+Beş örnek dosya var; kopyalayıp düzenleyin (`install.sh` koştuysa bu
+adımı zaten yaptı):
 
 ```bash
+mkdir -p -m 0700 /etc/crucible-analytic
 cp config.example.toml        /etc/crucible-analytic/collector.toml
 cp beacon.example.toml        /etc/crucible-analytic/beacon.toml
 cp analytics-api.example.toml /etc/crucible-analytic/analytics-api.toml
 cp panel.example.toml         /etc/crucible-analytic/panel.toml
-
-chmod 600 /etc/crucible-analytic/*.toml
-chown crucible: /etc/crucible-analytic/*.toml
+cp upgrader.example.toml      /etc/crucible-analytic/upgrader.toml
 ```
 
 **Dosya izinleri gerçekten önemli:** bu dosyalar veritabanı parolasını,
-IP hash anahtarını ve geliştirici şifresinin hash'ini taşır.
+IP hash anahtarını ve geliştirici şifresinin hash'ini taşır. Dizin
+şimdilik yalnız `root`'a açık; kimin neyi okuyacağını §7'deki
+"Yapılandırmayı servisler okuyabiliyor mu" ayarlar.
 
 ### Önce site kimliğine karar verin — bu geri alınamaz
 
@@ -1418,12 +1420,12 @@ yasak olan veritabanını yeniden yazan kimlik bilgisini okuyabilirdi. Beş
 ayrı veritabanı rolünün satın aldığı her şey tek bir dosya izniyle geri
 alınmış olurdu.
 
-Elle kurduysanız aynısını yapın:
+Elle kurduysanız iki hesabı da açın; dosyanın izni bir sonraki
+başlıkta:
 
 ```bash
+useradd --system --no-create-home --shell /usr/sbin/nologin crucible
 useradd --system --no-create-home --shell /usr/sbin/nologin crucible-upgrader
-chgrp crucible-upgrader /etc/crucible-analytic/upgrader.toml
-chmod 0640              /etc/crucible-analytic/upgrader.toml
 ```
 
 ### Yapılandırmayı servisler okuyabiliyor mu
@@ -1432,19 +1434,36 @@ chmod 0640              /etc/crucible-analytic/upgrader.toml
 budur ve atlandığında **hiçbir servis başlamaz**:
 
 ```bash
-chgrp crucible /etc/crucible-analytic /etc/crucible-analytic/*.toml
-chmod 0751     /etc/crucible-analytic
-chmod 0640     /etc/crucible-analytic/*.toml
+groupadd --system crucible-conf
+usermod -aG crucible-conf crucible
+usermod -aG crucible-conf crucible-upgrader
+
+chown root:crucible-conf /etc/crucible-analytic
+chmod 0750 /etc/crucible-analytic
+for f in collector.toml beacon.toml analytics-api.toml panel.toml ip_hash_key; do
+  [ -f "/etc/crucible-analytic/$f" ] || continue
+  chown root:crucible-conf "/etc/crucible-analytic/$f"
+  chmod 0640 "/etc/crucible-analytic/$f"
+done
+
+# Yalnız yükselticinin: panel bunu okuyamamalı.
+chown root:crucible-upgrader /etc/crucible-analytic/upgrader.toml
+chmod 0640 /etc/crucible-analytic/upgrader.toml
 ```
 
-Sahip `root` kalır, hesap yalnız okuma alır. Servis yapılandırmasını
+**`*.toml` yazmayın.** O desen `upgrader.toml`'u da kapsar, ve panelin
+hesabına veritabanını yeniden yazabilen parolayı okutur. Bu bölüm bir
+süre tam olarak bunu yazıyordu; o komutları koştuysanız yukarıdaki blok
+düzeltir (`install.sh`'ı yeniden koşmak da).
+
+Sahip `root` kalır, hesaplar yalnız okuma alır. Servis yapılandırmasını
 okur, asla yeniden yazmaz: panelini ele geçiren biri `panel.toml`'u
 düzenleyebilseydi bir sonraki yeniden başlatmayı kendi seçtiği
 veritabanına yönlendirebilirdi.
 
-Dizin `0751` — son hane, `crucible-upgrader`'ın `crucible` grubunda
-olmadan kendi dosyasına ulaşabilmesi için. `r`siz `x`, "adını biliyorsan
-açabilirsin" demektir, "etrafa bakabilirsin" değil.
+`crucible-conf` grubunda iki hesap da var, çünkü sırlar yedeğini
+yükseltici alıyor ve o dört dosyayı okuması gerekiyor. Tersi yok: servis
+hesabı `upgrader.toml`'un adını görür, içini göremez.
 
 **Collector'ın farkı:** 443'ü dinlediği için `CAP_NET_BIND_SERVICE` ile
 gelen tek birim odur (aşağıdaki site başına kopyasıyla birlikte); diğer
