@@ -39,6 +39,13 @@ concurrency:
   group: ci-${{ github.event_name }}-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 
+# The token every step can reach reads the code and nothing else: no job
+# here writes to the repository, and a dependency that turned hostile
+# should not be able to either. The actions are named by commit for the
+# same reason - a tag can be moved.
+permissions:
+  contents: read
+
 jobs:
   # Cheap and independent of everything: if the tree is not formatted or
   # does not vet, nothing below is worth spending a database on.
@@ -46,8 +53,8 @@ jobs:
     name: format, vet, vulnerabilities
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: true
@@ -87,7 +94,10 @@ jobs:
       # memory contradicts the audit's own lesson.
       - name: govulncheck
         run: |
-          go install golang.org/x/vuln/cmd/govulncheck@latest
+          # auto: setup-go pins the toolchain to go.mod's, and the day
+          # the latest version of this needs a newer Go it would not
+          # install.
+          GOTOOLCHAIN=auto go install golang.org/x/vuln/cmd/govulncheck@latest
           # By full path. `go install` puts it in GOPATH/bin, and
           # whether that is on PATH is the runner image's business, not
           # ours - it was not on this project's development container,
@@ -173,10 +183,10 @@ jobs:
       # failing, which is the correct behaviour for a machine that cannot
       # answer the question. This line is what stops that skip from being
       # the only outcome anyone ever sees.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: true
@@ -235,10 +245,10 @@ jobs:
       # Failing rather than skipping is deliberate there: an upgrade
       # invariant that skips itself when the checkout is wrong is an
       # invariant nobody ever runs. This line is what makes it run.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: true
@@ -290,7 +300,7 @@ jobs:
           done
           echo "CA_SUPERUSER_DSN=postgres://postgres:postgres@localhost:5432/analytics" >> "$GITHUB_ENV"
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
 
@@ -337,8 +347,8 @@ jobs:
           - { goos: darwin, goarch: arm64 }
           - { goos: windows, goarch: amd64 }
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: true

@@ -51,18 +51,28 @@ on:
     - cron: "17 3 * * *"
   workflow_dispatch:
 
+# The token every step can reach reads the code and nothing else: no job
+# here writes to the repository, and a dependency that turned hostile
+# should not be able to either. The actions are named by commit for the
+# same reason - a tag can be moved.
+permissions:
+  contents: read
+
 jobs:
   vulnerabilities:
     name: govulncheck against unchanged code
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: true
       - run: |
-          go install golang.org/x/vuln/cmd/govulncheck@latest
+          # auto: setup-go pins the toolchain to go.mod's, and the day
+          # the latest version of this needs a newer Go it would not
+          # install.
+          GOTOOLCHAIN=auto go install golang.org/x/vuln/cmd/govulncheck@latest
           # By full path. `go install` puts it in GOPATH/bin, and
           # whether that is on PATH is the runner image's business, not
           # ours - it was not on this project's development container,
@@ -75,8 +85,8 @@ jobs:
     name: the fetched datasets still exist and still parse
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: true
@@ -98,8 +108,8 @@ jobs:
     name: limits and the live blocklist under real concurrency
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: true
@@ -123,8 +133,8 @@ jobs:
     name: fuzz the parsers that read attacker bytes
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: true
@@ -136,7 +146,7 @@ jobs:
       # thousand paths. Keyed by run_id with a date prefix so each night
       # restores the most recent one and saves its own.
       - name: restore the fuzz corpus
-        uses: actions/cache@v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/go-build/fuzz
           key: fuzz-corpus-${{ github.run_id }}
@@ -228,7 +238,7 @@ jobs:
       # wasted.
       - name: keep any crasher
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: fuzz-crashers
           path: internal/**/testdata/fuzz/**
@@ -238,8 +248,8 @@ jobs:
     name: has gosec learned a rule we have not adopted
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: true
@@ -257,7 +267,10 @@ jobs:
       # finds, or don't), not a broken build - which is exactly why it is
       # here and not in the gate.
       - run: |
-          go install github.com/securego/gosec/v2/cmd/gosec@latest
+          # auto: setup-go pins the toolchain to go.mod's, and the day
+          # the latest version of this needs a newer Go it would not
+          # install.
+          GOTOOLCHAIN=auto go install github.com/securego/gosec/v2/cmd/gosec@latest
           "$(go env GOPATH)/bin/gosec" -fmt=json -quiet -no-fail -severity=medium -out=gosec.json ./...
           go run ./internal/sast/cmd/sastdiff -report gosec.json
 
@@ -283,10 +296,10 @@ jobs:
       # `git describe`. A shallow clone would stamp every build "unknown"
       # and the reproducibility check would still pass - on two packages
       # that are both wrong.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: true
@@ -339,8 +352,8 @@ jobs:
           --health-retries 20
 
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: true
@@ -410,10 +423,10 @@ jobs:
       # release's schema and therefore has to find that release. The
       # invariant in internal/invariants said so before this job had
       # ever run - the line was missing on the first attempt.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: true
@@ -510,8 +523,8 @@ jobs:
           --health-retries 20
 
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: true
