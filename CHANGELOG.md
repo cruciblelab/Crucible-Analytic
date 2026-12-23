@@ -201,6 +201,10 @@ fazlasını siliyor. Silinmiş kayıtlar geri gelmez.
   verisine dokunmuyor (`COMPOSE_PROJECT_NAME`; çalışan yığınların adı
   değişmiyor); öndeki vekil `.env`'deki `TRUSTED_PROXIES` ile tanıtılıyor;
   devir teslim artık yapılabiliyor.
+- **Konteynerde güncelleme yarıda kalırsa site ayakta kalıyor.** `up -d`
+  önce collector'ı durdurup `init`'i bekliyordu; `init` düşerse müşterinin
+  sitesi kapalı kalırdı. Kesinti 1,7 saniyeden 0,4'e indi. Yeni sıra
+  KURULUM §13.5'te: önce `docker compose run --rm init`, sonra `up -d`.
 
 ### Sayılar
 

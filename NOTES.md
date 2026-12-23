@@ -26183,6 +26183,9 @@ yazıldı ama varsayılanı kapalı, yani kural sahip açana kadar aynı.
   satır, izin adımı, imza komutu, devpass'ın çıktısı ve collector birimi:
   hepsi okunduğunda doğru, koşulduğunda yanlıştı. Artık testler blokları
   belgeden alıp koşuyor.
+- **Bir kuralı bozan şey başka bir dosyada durabilir.** "Veritabanı yoksa
+  site yine ayakta" kuralını collector'ın kodu tutuyordu, compose
+  dosyasındaki üç satır bozuyordu: `init` bitmeden collector başlamıyordu.
 - **Aynı makinede ikinci müşteri, tek müşterili her varsayımı bulur.**
   Compose'un yığın adı, tablonun saklama süresi, yeniden başlatıcının birim
   listesi, beacon'ın ortak satırı.
@@ -26195,10 +26198,12 @@ yazıldı ama varsayılanı kapalı, yani kural sahip açana kadar aynı.
 
 ### Ölçülmeyenler
 
-Bu makinede Docker sunucusu, systemd (PID 1), gerçek SMTP ve GitHub
-Actions yok. Konteyner değişiklikleri `docker compose config` ile, birim
+Bu makinede systemd (PID 1), gerçek SMTP ve GitHub Actions yok. Birim
 değişiklikleri vekil betiklerle sınandı; elektrik kesintisi `SIGKILL` ile
-taklit edildi. İkisi mutasyondan sağ çıktı ve öyle bırakıldı: collector'ın
+taklit edildi. "Docker sunucusu yok" da yazıyordu ve yanlıştı: kurulu ama
+başlatılmamıştı. Başlatılınca konteyner yolunda üç kusur çıktı, en ağırı
+yarıda kalan güncellemenin siteyi kapatması (`docs/gecmis/plan-X.md`,
+"Gerçek Docker sunucusunda"). İkisi mutasyondan sağ çıktı ve öyle bırakıldı: collector'ın
 `recordable` yerine `storage ready` beklemesi (yalnız zaman farkı) ve bütün
 tablolar yüklendikten sonra süren yeniden deneme zamanlayıcısı (istek
 göndermiyor). Gerçek ortam denemeleri PLAN §X13.

@@ -103,9 +103,11 @@ services:
     volumes:
       - conf:/etc/crucible-analytic
       - state:/var/lib/crucible-analytic
-    depends_on:
-      init:
-        condition: service_completed_successfully
+    # No depends_on, unlike every service below it. This is the front door
+    # of the customer's site, and it serves without a database. Waiting for
+    # init meant that an image update stopped the site first, and one whose
+    # init then failed left it stopped. On a new stack the entrypoint waits
+    # for the configuration file instead.
     restart: unless-stopped
     # No healthcheck, and that is deliberate rather than an omission.
     #

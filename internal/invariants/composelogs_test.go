@@ -59,6 +59,17 @@ func TestTheComposeLogDumpIsRegisteredBeforeTheStackStarts(t *testing.T) {
 		t.Fatalf("reading %s: %v", path, err)
 	}
 
+	// The functions that register the dump and then bring the stack up. A
+	// test that starts its stack through one of them has the dump already,
+	// and may run a second `up` of its own.
+	starters := map[string]bool{}
+	for _, decl := range file.Decls {
+		if fn, ok := decl.(*ast.FuncDecl); ok && fn.Body != nil {
+			up, logs := firstComposeCall(fn.Body, "up"), composeLogCleanup(fn.Body)
+			starters[fn.Name.Name] = up.IsValid() && logs.IsValid() && logs < up
+		}
+	}
+
 	checked := 0
 	for _, decl := range file.Decls {
 		fn, ok := decl.(*ast.FuncDecl)
@@ -72,6 +83,9 @@ func TestTheComposeLogDumpIsRegisteredBeforeTheStackStarts(t *testing.T) {
 		checked++
 
 		logsAt := composeLogCleanup(fn.Body)
+		if !logsAt.IsValid() {
+			logsAt = firstCallOf(fn.Body, starters)
+		}
 		if !logsAt.IsValid() {
 			t.Errorf("%s starts the compose project at %s and never registers a "+
 				"cleanup that prints its logs.\nA failure there reports only what "+
@@ -122,6 +136,21 @@ func firstComposeCall(body *ast.BlockStmt, verb string) token.Pos {
 		}
 		if !found.IsValid() || call.Pos() < found {
 			found = call.Pos()
+		}
+		return true
+	})
+	return found
+}
+
+// firstCallOf returns the position of the first plain call to one of the
+// named functions, or the zero position.
+func firstCallOf(body *ast.BlockStmt, names map[string]bool) token.Pos {
+	found := token.NoPos
+	ast.Inspect(body, func(n ast.Node) bool {
+		if call, ok := n.(*ast.CallExpr); ok && !found.IsValid() {
+			if id, ok := call.Fun.(*ast.Ident); ok && names[id.Name] {
+				found = call.Pos()
+			}
 		}
 		return true
 	})

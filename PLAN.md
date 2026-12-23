@@ -45,8 +45,8 @@ elli site). Üçüncüsü en katı kuralları koyar:
 
 *Son güncelleme: 2026-12-23. Bu bölüm her turun sonunda güncellenir.*
 
-**Rakamlar** *(ölçüldü, aynı gün)*: 403 commit · 61 iç paket · 7 ikili (beş servis,
-iki araç) · 504 test dosyası, 2.403 test · test dışı 76.975 satır Go, testlerde 135.383.
+**Rakamlar** *(ölçüldü, aynı gün)*: 406 commit · 61 iç paket · 7 ikili (beş servis,
+iki araç) · 504 test dosyası, 2.407 test · test dışı 76.987 satır Go, testlerde 135.595.
 
 **Çalışan zincir:** paket ya da konteyner kurulumu → sihirbaz → devir →
 giriş ve ikinci faktör → pano, kırılımlar, teknik görünüm → ayarlar,
@@ -122,7 +122,7 @@ Boy: **S** bir oturumdan az, **M** bir-iki oturum, **L** daha uzun.
 | # | İş | Boy | Kim |
 |---|---|---|---|
 | 1 | `main`'i ileri sarmak: gecelik koşu orada 11 Aralık'tan beri kırmızı, düzeltmesi bu dalda | S | **sen**, karar 1 |
-| 2 | X13 — canlı deneme: gerçek Docker, SMTP, ekran okuyucu, elli site | M | ben, ortamı senden |
+| 2 | X13 — canlı deneme: gerçek SMTP, ekran okuyucu, elli site | M | ben, ortamı senden |
 | 3 | O4 — 90 günlük görünümün son yavaş uçları | L | karar 3, sonra ben |
 | 4 | Z5 — sıkıştırma sırasında düşen olaylar | M | karar 6, sonra ben |
 | 5 | Z3 — okuma yolunda kabul denetimi | M | karar 2, sonra ben |
@@ -632,11 +632,16 @@ kullandığı yerde üretim paketinde duruyor. İşlev yayımlanmış bir şemad
 olduğu için kaldırılması bir şema sürümü ister.
 
 #### X13 — Gerçek ortamda denenmeyenler
-Bu turda bu makinede kurulamadı, o yüzden ölçülmedi: gerçek bir Docker
-sunucusunda iki yığın yan yana ve önündeki vekil; gerçek bir SMTP
-sunucusu; ekran okuyucuyla panel; bir panelde elli site. Betikler ve
-sayfalar kendi testlerinden geçiyor, ama bu dördü birer canlı deneme
+Kalan üçü: gerçek bir SMTP sunucusu; ekran okuyucuyla panel; bir panelde
+elli site. Sayfalar kendi testlerinden geçiyor, ama birer canlı deneme
 ister (W grubunu açan canlı deneme on bir kusur bulmuştu).
+
+Docker yarısı yapıldı *(2026-12-23, gerçek sunucuda)*: v0.24.0+L4'ten
+yükseltme, yan yana iki yığın, öndeki vekil, dışarıdan gelen ziyaretçinin
+adresi. Üç kusur çıktı, üçü de düzeldi
+([ayrıntı](docs/gecmis/plan-X.md)). Açık kalan: sihirbazın önerdiği
+`systemctl` komutları konteynerde çalışmaz, panel konteynerde olduğunu
+bilmiyor (S).
 
 ---
 

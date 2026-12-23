@@ -115,6 +115,44 @@ func TestTheStackWorksFromItsOwnComposeFile(t *testing.T) {
 	// a busybox image has no HTTP client that keeps a session cookie.
 }
 
+// TestAnUpdateThatCannotFinishLeavesTheSiteUp.
+//
+// Every `docker compose up -d` with a new image replaces the collector and
+// runs init. When the collector waited for init, an init that failed -
+// here a superuser password that no longer matches .env - left the site
+// down until somebody came to look.
+func TestAnUpdateThatCannotFinishLeavesTheSiteUp(t *testing.T) {
+	dockerAvailable(t)
+	root := repoRoot(t)
+	origin := startOriginOn(t, "0.0.0.0:0")
+	collectorPort := freePort(t)
+	env := writeComposeEnv(t, root, buildImage(t, root), origin.addr, collectorPort, freePort(t))
+	stack := composeUp(t, root, env, freePort(t))
+	site := fmt.Sprintf("127.0.0.1:%d", collectorPort)
+	throughProxy(t, site, origin)
+
+	if out, err := stack.command("exec", "-T", "db", "psql", "-U", "postgres", "-c",
+		"ALTER ROLE postgres PASSWORD 'not-what-env-says'").CombinedOutput(); err != nil {
+		t.Fatalf("changing the password: %v\n%s", err, out)
+	}
+	// --force-recreate does to the containers what a new image does.
+	if out, err := stack.command("up", "-d", "--force-recreate").CombinedOutput(); err == nil {
+		t.Fatalf("init was meant to fail and the stack came up, so this asked nothing\n%s",
+			lastLines(string(out), 20))
+	}
+	client := proxyClient(t, site, origin, true)
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(500 * time.Millisecond) {
+		resp, err := client.Get("https://127.0.0.1/")
+		if err == nil {
+			resp.Body.Close()
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the update could not finish and the site is down with it: %v", err)
+		}
+	}
+}
+
 // buildImage builds the image under test and returns its tag.
 func buildImage(t *testing.T, root string) string {
 	t.Helper()

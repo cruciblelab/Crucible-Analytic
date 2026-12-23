@@ -286,6 +286,29 @@ func TestEveryLocalServiceURLPointsAtThatService(t *testing.T) {
 	}
 }
 
+// TestTheSiteDoesNotWaitForInit. Measured with a real daemon: an image
+// update whose init failed left the collector created and never started,
+// and the customer's site answered nothing until somebody noticed. The
+// rule it broke is the collector's own - no database costs the numbers,
+// never the site.
+func TestTheSiteDoesNotWaitForInit(t *testing.T) {
+	compose := readFile(t, repoRootFromWD(t), "docker/compose.yml")
+	_, rest, found := strings.Cut(compose, "\n  collector:\n")
+	if !found {
+		t.Fatal("docker/compose.yml has no collector service")
+	}
+	service, _, found := strings.Cut(rest, "\n  beacon:\n")
+	if !found {
+		t.Fatal("the collector is no longer followed by the beacon, so this cannot tell where it ends")
+	}
+	for line := range strings.Lines(service) {
+		if strings.HasPrefix(strings.TrimSpace(line), "depends_on:") {
+			t.Error("the collector waits for another service before it starts; an update that " +
+				"stops there takes the customer's site down with it")
+		}
+	}
+}
+
 // TestTheStackReadsEveryValueDocumentedForEnv: .env.example is where a
 // value is explained and compose.yml is where it takes effect. One that is
 // only explained is a setting that does nothing, with a comment saying

@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 )
 
 // containerInit is the shipped entrypoint pointed at a scratch /etc.
@@ -178,6 +179,68 @@ func TestAnInitThatDiedHalfWayIsFinishedByTheNextOne(t *testing.T) {
 		if !strings.Contains(c.read(t, name), "\n"+want+"\n") {
 			t.Errorf("%s does not say %s after the init that followed a failed one", name, want)
 		}
+	}
+}
+
+// TestTheCollectorStartsOnAFinishedFileAndNotBefore.
+//
+// Nothing in compose.yml holds the collector back, so on a new stack it is
+// up before its configuration is. Between the copy and the adjustments the
+// file names the example's site, and the collector must not start on it.
+func TestTheCollectorStartsOnAFinishedFileAndNotBefore(t *testing.T) {
+	c := newContainerInit(t)
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "collector"),
+		[]byte("#!/bin/sh\ngrep '^site_id' \"$2\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	start := func(env ...string) (string, error) {
+		cmd := exec.Command("sh", c.script, "collector")
+		cmd.Env = append(append(os.Environ(), "CA_CONF_DIR="+c.conf,
+			"PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH")), env...)
+		out, err := cmd.CombinedOutput()
+		return string(out), err
+	}
+
+	if out, err := start("CA_INIT_WAIT=1"); err == nil || !strings.Contains(out, "does not exist") {
+		t.Errorf("without a configuration: err = %v, said\n%s", err, out)
+	}
+	if out, err := c.run(t, "DIE_AFTER_COPYING=1"); err == nil {
+		t.Fatalf("the installer failed and init did not:\n%s", out)
+	}
+
+	// The file is there and unfinished. init finishes it while the
+	// collector is waiting.
+	type result struct {
+		out string
+		err error
+	}
+	done := make(chan result, 1)
+	go func() {
+		out, err := start()
+		done <- result{out, err}
+	}()
+	select {
+	case r := <-done:
+		t.Fatalf("the collector started on a file init had not finished: %v\n%s", r.err, r.out)
+	case <-time.After(1500 * time.Millisecond):
+	}
+	c.mustRun(t)
+	select {
+	case r := <-done:
+		if r.err != nil || !strings.Contains(r.out, `site_id = "magaza"`) {
+			t.Errorf("after init the collector started with: %v\n%s", r.err, r.out)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("init finished and the collector is still waiting")
+	}
+
+	// Another file being new is no reason for the site to wait.
+	if err := os.WriteFile(filepath.Join(c.conf, ".init-pending"), []byte("panel.toml\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := start(); err != nil || strings.Contains(out, "waiting") {
+		t.Errorf("the collector waited for somebody else's file: %v\n%s", err, out)
 	}
 }
 

@@ -524,7 +524,8 @@ klasör de crucible-analytic_db diyordu.
   istediği.
 
 Docker sunucusu olmadan yalnız compose'un okuduğu yapılandırma
-denetlendi; iki yığın birlikte ayağa kaldırılmadı.
+denetlendi; iki yığın birlikte ayağa kaldırılmadı. *(Aynı gün sonradan
+kaldırıldı, en alttaki "Gerçek Docker sunucusunda" bölümüne bakın.)*
 
 ### Konteyner kurulumu devredilebiliyor, ve önündeki vekil tanıtılabiliyor
 
@@ -546,7 +547,8 @@ konteyner olmasından:
 Yeni test, init'in bıraktığı beş dosyada kendini gösteren adres arıyor;
 örneklere yarın eklenecek bir adres de sorulacak. KURULUM 1.5'e vekilin
 adresini bulmanın yolu eklendi. Docker sunucusu olmadığı için gerçek bir
-yığında denenmedi; `docker compose config` ile okundu.
+yığında denenmedi; `docker compose config` ile okundu. *(Aynı gün sonradan
+denendi, en alttaki "Gerçek Docker sunucusunda" bölümüne bakın.)*
 
 ### Güncelleme, makinede olmayan servisi beklemiyor ve ikinci sitenin collector'ını atlamıyor
 
@@ -924,3 +926,37 @@ listesi boş.
 
 10 mutasyon, 10'u kırmızı. İlk turda üçü sağ kaldı: elden ele geçen yöntem
 değerlerinin (API uçlarının hepsi) çağıranları görülmüyordu.
+
+## Gerçek Docker sunucusunda *(2026-12-23)*
+
+Gecelik koşunun konteyner adımı otuz dakikada doldu. Sebep üründe değil
+testteydi: `TestTheCollectorRefusesAProfileItsContainerCannotHold`,
+veritabanı bulamayan collector'ın kapanmasını bekliyordu, X6'dan beri ise
+collector siteyi sunmaya devam ediyor. Test artık bunu bekliyor, ve
+collector kapanırsa düşüyor.
+
+Bunu yeniden üretmek için bu makinede bir Docker sunucusu başlatıldı, ve
+konteyner yolu ilk kez yalnız okunmadı:
+
+| Ölçülen | Sonuç |
+|---|---|
+| v0.24.0+L4 yığınını yerinde yükseltmek | Elle eklenen ikinci site, yedek dizini ve `ip_hash_key` aynı kaldı; şema 21 → 24 |
+| İkinci müşterinin yığını yanında | Ayrı ağ, ayrı birimler; her beacon öbür siteyi 403 ile çeviriyor; birincinin konteynerleri değişmedi |
+| 32 yanlış parola, vekil tanıtılmamış | 30'dan sonra başka bir ziyaretçi de 429 alıyor |
+| 32 yanlış parola, vekil tanıtılmış | Yalnız saldıran 429 alıyor |
+| İki dış ağdan ziyaret | Collector ve beacon ziyaretçinin kendi adresini görüyor, Docker'ınkini değil |
+
+Üç kusur çıktı:
+
+- **Yarıda kalan güncelleme siteyi kapatıyordu.** Collector `init`'in
+  bitmesini bekliyordu; `up -d` eskisini durdurduktan sonra `init` düşünce
+  yenisi hiç başlamadı. Collector artık kimseyi beklemiyor; ilk kurulumda
+  giriş betiği yapılandırma dosyasının bitmesini bekliyor, çünkü dosya o
+  ana kadar örnek sitenin adını taşıyor. Sağlam güncellemede kesinti
+  1,7 saniyeden 0,4'e indi.
+- **Kılavuz şemayı panelden yükseltmeyi söylüyordu,** `init` ve `install.sh`
+  ise zaten yükseltiyor. İki yol da düzeltildi, ve bu yolların şemadan önce
+  yedek almadığı yazıldı.
+- **Sihirbazın örnek adresi** konteynerde panelin kendisini gösteriyordu;
+  yapıştıran kişinin uyarısı devri durduran bir hataya dönerdi. Artık
+  panelin sayıları okuduğu adresi yazıyor.

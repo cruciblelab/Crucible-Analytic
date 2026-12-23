@@ -58,6 +58,8 @@ run_service() {
         esac
     done
 
+    [ "${binary}" != collector ] || wait_for_init collector.toml
+
     if [ ! -f "${config}" ]; then
         # The likeliest failure on a fresh stack, and worth naming: the
         # service started before the init did, or the volume that holds
@@ -74,6 +76,23 @@ run_service() {
 # the marker in do_init.
 ours() {
     [ -f "${CONF_DIR}/$1" ] && grep -qx "$1" "${CONF_DIR}/.init-pending" 2>/dev/null
+}
+
+# wait_for_init holds the collector until its file is written and adapted.
+# compose does not make it wait (the site must not depend on init), and a
+# new stack's file says example-site for a moment: every row recorded under
+# that name would be somebody else's. A stack that has its file never waits.
+wait_for_init() {
+    waited=0
+    trap 'exit 143' TERM
+    until [ -f "${CONF_DIR}/$1" ] && ! ours "$1"; do
+        [ "${waited}" -ne 0 ] || echo "crucible: waiting for init to finish ${CONF_DIR}/$1" >&2
+        # run_service says what is missing, better than waiting for good.
+        [ "${waited}" -lt "${CA_INIT_WAIT:-300}" ] || break
+        waited=$((waited + 1))
+        sleep 1
+    done
+    trap - TERM
 }
 
 # from_env <variable> <value> <file> <key> says whether a value out of

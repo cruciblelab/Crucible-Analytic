@@ -3122,7 +3122,7 @@ yükseltme düğmesi o gömülü şemayı uyguluyor, bir yerden çekmiyor.
 Paketi sunucuya siz taşıyorsunuz — bu bir eksiklik değil, tercih: kendi
 kendine güncellenen bir servis, kendisini değiştirebilen bir servistir.
 
-### Konteyner yolu: üç adım
+### Konteyner yolu: dört adım
 
 *(§1.5'te konteyner yolunu seçtiyseniz burası sizin bölümünüz. Elle
 kurulum için bir sonraki başlık.)*
@@ -3134,8 +3134,12 @@ docker build -t crucible-analytic:v0.20.0 .
 # 2. docker/.env içindeki CA_IMAGE'i ona çevirin
 #    CA_IMAGE=crucible-analytic:v0.20.0
 
-# 3. Yığını yeni imajla ayağa kaldırın
-cd docker && docker compose up -d
+# 3. Şemayı ve yapılandırmayı yeni imajla hazırlayın. Bu sırada eski
+#    servisler çalışmaya devam eder; adım düşerse hiçbiri değişmemiştir.
+cd docker && docker compose run --rm init
+
+# 4. Yığını yeni imajla ayağa kaldırın
+docker compose up -d
 ```
 
 `compose up -d` yalnız imajı değişen konteynerleri yeniden yaratır.
@@ -3147,8 +3151,14 @@ cd docker && docker compose up -d
 | `db` | Veritabanı, yani bütün analitik |
 | `state` | Yedekler (`upgrader.toml`'da `[backup] dir` yazdıysanız) ve bot verisi önbelleği. Önbelleğin kaybı bir yenilemeye mal olur, yedeklerinki geri gelmez |
 
-Sonra **panelde Sağlık → Şema yükseltmesi**. Konteyner yığınında
-yükselticiyi çalıştıran ayrı bir servis var, aynı imajdan.
+**Şemayı 3. adım yükseltir.** Sonunda panelde Sağlık → Şema yükseltmesi
+"yapacak bir şey yok" demeli. Bu yol şemadan önce kendiliğinden yedek
+almaz: yedeği açtıysanız önce panelden bir tane alın.
+
+Müşterinin sitesi yalnız 4. adımda, collector'ın konteyneri değişirken
+kesilir: v0.24.0+L4'ten geçişte 0,4 saniye *(ölçüldü 2026-12-23)*. 3. adımı
+atlarsanız `up -d` aynı işi kendisi yapar; `init` o zaman düşerse site yine
+ayakta kalır, ama panel, beacon ve API `init` düzelene kadar başlamaz.
 
 **v0.24.0 ve öncesinden geçiyorsanız, önce yedekleri dışarı alın.** O
 sürümlerin `compose.yml`'i yükselticiye `state` birimini bağlamıyordu;
@@ -3162,8 +3172,9 @@ docker compose cp upgrader:/var/lib/crucible-analytic/yedek ./eski-yedekler
 **`conf` birimindeki dosyalarda yaptığınız değişiklikler korunur.** `init`
 her imaj güncellemesinde yeniden koşar, ama yalnız kendi oluşturduğu
 dosyayı konteynere uyarlar. `.env`'deki `SITE_ID` ya da `SITE_BACKEND`
-satırını değiştirirseniz yeni değer dosyaya yazılır; değiştirmediyseniz
-dosyadaki kalır.
+satırını değiştirirseniz `docker compose up -d` yeni değeri dosyaya yazar;
+değiştirmediyseniz dosyadaki kalır. Çalışan servis dosyayı yalnız açılışta
+okur, o yüzden ardından `docker compose restart collector beacon` verin.
 
 **`.env`'e dokunmayın, `CA_IMAGE` satırı dışında.** `POSTGRES_PASSWORD`
 o dosyada duruyor ve veritabanı birimi onu bekliyor; yenisini üretmek
@@ -3201,9 +3212,12 @@ sudo systemctl restart crucible-collector crucible-beacon \
 sudo -u crucible /opt/crucible-analytic/bin/panel -version
 ```
 
-Sonra **panelde Sağlık → Şema yükseltmesi**. Yeni yapı yeni bir şema
-bekliyorsa düğme orada olur; beklemiyorsa "yapacak bir şey yok" der.
-Uygulayıcı otuz saniyede bir bakar, bölüm kendini yeniler.
+**Şemayı 2. adım yükseltti.** Panelde Sağlık → Şema yükseltmesi "yapacak
+bir şey yok" demeli; düğme duruyorsa `install.sh` yarıda kalmıştır,
+çıktısına bakın. `install.sh` şemadan önce yedek almaz: yedeği açtıysanız
+1. adımdan önce panelden bir tane alın. Binary'leri başka bir yolla
+değiştirdiyseniz şemayı o düğme yükseltir; uygulayıcı otuz saniyede bir
+bakar, bölüm kendini yeniler.
 
 ### Çalışan bir binary'nin üstüne nasıl yazılıyor
 
