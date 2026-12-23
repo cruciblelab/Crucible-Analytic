@@ -35,6 +35,7 @@ BACKEND=""
 IMAGE=""
 COLLECTOR_PORT=""
 BEACON_PORT=""
+TRUSTED_PROXIES=""
 FORCE=0
 
 die() { printf 'setup: %s\n' "$*" >&2; exit 1; }
@@ -46,6 +47,7 @@ while [ $# -gt 0 ]; do
     --image) IMAGE="$2"; shift 2 ;;
     --collector-port) COLLECTOR_PORT="$2"; shift 2 ;;
     --beacon-port) BEACON_PORT="$2"; shift 2 ;;
+    --trusted-proxies) TRUSTED_PROXIES="$2"; shift 2 ;;
     --force) FORCE=1; shift ;;
     -h|--help) sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) die "unknown option: $1" ;;
@@ -91,6 +93,8 @@ ask() {
 [ -n "${IMAGE}" ] || IMAGE="crucible-analytic:dev"
 [ -n "${COLLECTOR_PORT}" ] || COLLECTOR_PORT="443"
 [ -n "${BEACON_PORT}" ] || BEACON_PORT="8081"
+# Nobody, until somebody says who: .env.example has the reason.
+[ -n "${TRUSTED_PROXIES}" ] || TRUSTED_PROXIES="127.0.0.1/32"
 
 # The same character set install.sh enforces on a site id, and for the
 # same reason: it reaches SQL as a value and a path segment, and it is
@@ -147,6 +151,7 @@ SITE_ID=${SITE}
 SITE_BACKEND=${BACKEND}
 COLLECTOR_PORT=${COLLECTOR_PORT}
 BEACON_PORT=${BEACON_PORT}
+TRUSTED_PROXIES=${TRUSTED_PROXIES}
 CA_IMAGE=${IMAGE}
 ENV
 
@@ -158,6 +163,7 @@ cat <<NEXT
   proxying to   ${BACKEND}
   image         ${IMAGE}
   ports         collector ${COLLECTOR_PORT}, beacon ${BEACON_PORT}
+  trusted proxy ${TRUSTED_PROXIES}
 
   The database password was generated and written. It is not printed:
   a password on a terminal is a password in a scrollback.
@@ -173,6 +179,8 @@ NEXT STEPS
   3. Create the one-time developer link and open it:
        docker compose run --rm panel-cli panel -dev-link -base-url https://panel.example.com
 
-  KURULUM.md section 1.5 is the container path in full.
+  4. Put a TLS-terminating proxy in front of the panel and the beacon, and
+     name it in TRUSTED_PROXIES. KURULUM.md section 1.5 is the container
+     path in full, this step included.
 
 NEXT

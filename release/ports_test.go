@@ -285,3 +285,23 @@ func TestEveryLocalServiceURLPointsAtThatService(t *testing.T) {
 			"either the example stopped naming one or this pattern stopped matching it")
 	}
 }
+
+// TestTheStackReadsEveryValueDocumentedForEnv: .env.example is where a
+// value is explained and compose.yml is where it takes effect. One that is
+// only explained is a setting that does nothing, with a comment saying
+// what it does. COMPOSE_PROJECT_NAME is compose's own.
+func TestTheStackReadsEveryValueDocumentedForEnv(t *testing.T) {
+	root := repoRootFromWD(t)
+	compose := readFile(t, root, "docker/compose.yml")
+	for _, m := range regexp.MustCompile(`(?m)^([A-Z_]+)=`).FindAllStringSubmatch(readFile(t, root, "docker/.env.example"), -1) {
+		if key := m[1]; key != "COMPOSE_PROJECT_NAME" && !strings.Contains(compose, "${"+key) {
+			t.Errorf("docker/.env.example documents %s and docker/compose.yml never reads it", key)
+		}
+	}
+	entrypoint := readFile(t, root, "docker/entrypoint.sh")
+	for _, m := range regexp.MustCompile(`(?m)^      (CA_[A-Z_]+): `).FindAllStringSubmatch(compose, -1) {
+		if !strings.Contains(entrypoint, "${"+m[1]) {
+			t.Errorf("docker/compose.yml sets %s and docker/entrypoint.sh never reads it", m[1])
+		}
+	}
+}

@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -217,6 +218,102 @@ func TestTheLogDirectoryIsRewrittenInItsOwnTableOnly(t *testing.T) {
 		if wanted := strings.Replace(before, "/var/log/eski", want, 1); got != wanted {
 			t.Errorf("%s turned\n%s\ninto\n%s\nand only [logging] was its to change", script, before, got)
 		}
+	}
+}
+
+// TestNothingInAContainerPointsAtItself: 127.0.0.1 is the container alone,
+// so an address in an example that is right on one machine is wrong here
+// unless the entrypoint moves it. It moved analytics_api_url and not
+// [service_urls], and a container install could not be handed over: the
+// wizard asked the panel for the read API and nobody answered.
+//
+// Read from the files init leaves, so the next address an example gains is
+// asked about too. The DSNs are install.sh's (DB_HOST), which these tests
+// stand in for.
+func TestNothingInAContainerPointsAtItself(t *testing.T) {
+	c := newContainerInit(t)
+	c.mustRun(t)
+	local := regexp.MustCompile(`127\.0\.0\.1|localhost|\[?::1`)
+	for _, name := range []string{"collector.toml", "beacon.toml", "analytics-api.toml", "panel.toml", "upgrader.toml"} {
+		for _, line := range strings.Split(c.read(t, name), "\n") {
+			key, value, isKey := strings.Cut(line, "=")
+			key = strings.TrimSpace(key)
+			if !isKey || strings.HasPrefix(key, "#") || strings.Contains(value, "postgres://") {
+				continue
+			}
+			// Trusting itself is what a container does until .env names a
+			// proxy: nobody else's word is taken for a visitor's address.
+			if key != "trusted_proxies" && local.MatchString(value) {
+				t.Errorf("%s still says %s in a container", name, strings.TrimSpace(line))
+			}
+		}
+	}
+
+	// A stack from before this has the line in its file, where no init
+	// adapts anything any more. This one value is put right all the same:
+	// nothing answers there, whoever left it.
+	c.edit(t, "panel.toml", `api = "http://analytics-api:8082/healthz"`, `api = "http://127.0.0.1:8082/healthz"`)
+	c.mustRun(t)
+	if !strings.Contains(c.read(t, "panel.toml"), "\napi = \"http://analytics-api:8082/healthz\"\n") {
+		t.Error("an existing stack still cannot be handed over: [service_urls] api was left at 127.0.0.1")
+	}
+}
+
+// TestOnlyTheProxyNamedInEnvIsTrusted: the proxy in front of a container is
+// never on its loopback, so with the examples' list every visitor had the
+// proxy's address - in the numbers, and in the login throttle, where thirty
+// wrong passwords from anybody closed the panel to everybody.
+//
+// Which address it is only the operator knows. Until they say, nothing
+// outside the container is believed: whoever is believed can claim any
+// address.
+func TestOnlyTheProxyNamedInEnvIsTrusted(t *testing.T) {
+	trusts := func(c containerInit, name string) string {
+		return regexp.MustCompile(`(?m)^trusted_proxies = (.*)$`).FindStringSubmatch(c.read(t, name))[1]
+	}
+	both := func(c containerInit, when, want string) {
+		t.Helper()
+		for _, name := range []string{"panel.toml", "beacon.toml"} {
+			if got := trusts(c, name); got != want {
+				t.Errorf("%s: %s trusts %s, want %s", when, name, got, want)
+			}
+		}
+	}
+
+	c := newContainerInit(t)
+	c.mustRun(t)
+	if got := trusts(c, "beacon.toml"); got != `["127.0.0.1/32"]` {
+		t.Errorf("with nothing in .env the beacon trusts %s", got)
+	}
+	if got := trusts(c, "panel.toml"); got != `["127.0.0.1/32", "::1/128"]` {
+		t.Errorf("with nothing in .env the panel trusts %s", got)
+	}
+
+	// Named after the first `up`, which is when the network's address
+	// can be read.
+	const proxy = "CA_TRUSTED_PROXIES=172.18.0.1, 2001:db8::/48"
+	c.mustRun(t, proxy)
+	both(c, "named in .env", `["172.18.0.1", "2001:db8::/48"]`)
+	c.edit(t, "beacon.toml", `"2001:db8::/48"]`, `"10.0.0.7"]`)
+	c.mustRun(t, proxy)
+	if got := trusts(c, "beacon.toml"); got != `["172.18.0.1", "10.0.0.7"]` {
+		t.Errorf("an image update changed a list edited in the file to %s", got)
+	}
+
+	// A stack from before .env had this: the line is new there, so it is
+	// an answer and not an old value the file has since moved on from.
+	if err := os.Remove(filepath.Join(c.conf, ".init-env")); err != nil {
+		t.Fatal(err)
+	}
+	c.mustRun(t, "CA_TRUSTED_PROXIES=172.19.0.1")
+	both(c, "named on an older stack", `["172.19.0.1"]`)
+
+	for _, bad := range []string{"0.0.0.0/0", "172.18.0.1,::/0", "nginx", `1.1.1.1"] #`, "1.1.1.1|x"} {
+		out, err := c.run(t, "CA_TRUSTED_PROXIES="+bad)
+		if err == nil || !strings.Contains(out, "TRUSTED_PROXIES") {
+			t.Errorf("TRUSTED_PROXIES=%s was accepted (%v):\n%s", bad, err, out)
+		}
+		both(c, "after refusing "+bad, `["172.19.0.1"]`)
 	}
 }
 

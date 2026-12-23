@@ -82,6 +82,9 @@ services:
       # without decrypting.
       CA_SITE_ID: ${SITE_ID:?set SITE_ID in .env}
       CA_BACKEND_ADDR: ${SITE_BACKEND:?set SITE_BACKEND in .env}
+      # Whose X-Forwarded-For the panel and the beacon believe. Not
+      # required: without it they believe nobody outside themselves.
+      CA_TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
     volumes:
       - conf:/etc/crucible-analytic
     depends_on:

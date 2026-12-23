@@ -82,12 +82,13 @@ ours() {
 #
 # A stack from before this was recorded has nothing to compare with. Then
 # the file wins and a difference is said out loud, because one of the two
-# is not what this deployment is doing.
+# is not what this deployment is doing. CA_TRUSTED_PROXIES is newer than
+# the record, so on such a stack it can only be something .env just gained.
 from_env() {
     [ -n "$2" ] && [ -f "${CONF_DIR}/$3" ] || return 1
     ours "$3" && return 0
-    if [ -f "${CONF_DIR}/.init-env" ]; then
-        [ "$(sed -n "s|^$1=||p" "${CONF_DIR}/.init-env")" != "$2" ]
+    if [ -f "${CONF_DIR}/.init-env" ] || [ "$1" = CA_TRUSTED_PROXIES ]; then
+        [ "$(sed -n "s|^$1=||p" "${CONF_DIR}/.init-env" 2>/dev/null)" != "$2" ]
         return
     fi
     if ! grep -E "^$4 = " "${CONF_DIR}/$3" | grep -qF "\"$2\""; then
@@ -95,6 +96,23 @@ from_env() {
         echo "   edit it if .env is the one that is right."
     fi
     return 1
+}
+
+# toml_list turns "172.18.0.1, 10.1.0.0/24" into a TOML list, and refuses
+# what is not an address or a network. A /0 is refused too: whoever is
+# trusted says what a visitor's address is, so trusting everybody hands
+# the login throttle and the numbers to anybody who sends a header.
+toml_list() {
+    list=""
+    for entry in $(printf '%s' "$1" | tr ',' ' '); do
+        if ! printf '%s\n' "${entry}" | grep -qE '^[0-9A-Fa-f]*[.:][0-9A-Fa-f.:]*(/[0-9]+)?$' ||
+           printf '%s\n' "${entry}" | grep -qE '/0+$'; then
+            echo "crucible: TRUSTED_PROXIES in .env: \"${entry}\" is not the address or the network of a proxy." >&2
+            return 1
+        fi
+        list="${list:+${list}, }\"${entry}\""
+    done
+    printf '[%s]' "${list}"
 }
 
 # do_init runs the installer once, then adapts what it wrote to the fact
@@ -110,6 +128,7 @@ from_env() {
 do_init() {
     : "${SUPERUSER_DSN:?set SUPERUSER_DSN to a superuser connection}"
     DB_NAME="${DB_NAME:-analytics}"
+    trusted="$(toml_list "${CA_TRUSTED_PROXIES:-}")"
 
     # Where the *services* will reach the database, which is not
     # localhost here. Taken from SUPERUSER_DSN rather than from a second
@@ -203,6 +222,13 @@ do_init() {
             "${CONF_DIR}/panel.toml"
     fi
 
+    # The same address once more, in [service_urls]: the setup wizard asks
+    # it whether the API is up, and the handover waits for the answer. Put
+    # right in every panel.toml and not only a new one, because stacks were
+    # set up with it wrong and nothing can answer there.
+    sed -i -E "s|^api = \"http://127\.0\.0\.1:8082/healthz\"|api = \"http://${CA_API_HOST:-analytics-api}:8082/healthz\"|" \
+        "${CONF_DIR}/panel.toml"
+
     # What only the operator knows: which site this stack is for, and
     # what the collector proxies to. Both are irreversible in different
     # ways - every stored row is keyed by the site id, and a wrong
@@ -224,9 +250,20 @@ do_init() {
         sed -i -E "s|^backend_addr = \".*\"|backend_addr = \"${CA_BACKEND_ADDR}\"|" "${CONF_DIR}/collector.toml"
     fi
 
+    # The proxy in front of the panel and the beacon. The examples trust
+    # loopback, which on a server is where the proxy is and in here is
+    # nobody - the right answer until the operator names one, because
+    # whoever is trusted decides every visitor's address.
+    for f in beacon.toml panel.toml; do
+        if from_env CA_TRUSTED_PROXIES "${CA_TRUSTED_PROXIES:-}" "${f}" trusted_proxies; then
+            sed -i -E "s|^trusted_proxies = \[.*\]|trusted_proxies = ${trusted}|" "${CONF_DIR}/${f}"
+        fi
+    done
+
     # What .env said this time, for the next run to compare against, and
     # then the marker goes: from here on the files are the operator's.
-    printf 'CA_SITE_ID=%s\nCA_BACKEND_ADDR=%s\n' "${CA_SITE_ID:-}" "${CA_BACKEND_ADDR:-}" \
+    printf 'CA_SITE_ID=%s\nCA_BACKEND_ADDR=%s\nCA_TRUSTED_PROXIES=%s\n' \
+        "${CA_SITE_ID:-}" "${CA_BACKEND_ADDR:-}" "${CA_TRUSTED_PROXIES:-}" \
         > "${CONF_DIR}/.init-env"
     rm -f "${pending}"
 

@@ -196,6 +196,47 @@ dosyasına `panel` altına bir `ports:` satırı eklemek, bir giriş formunu
 internete açmak demektir. Bunu bir test kontrol ediyor
 (`release/ports_test.go`).
 
+### Panelin ve beacon'ın önündeki vekili tanıtın
+
+Panel ve beacon ziyaretçinin adresini `X-Forwarded-For`'dan yalnız adı
+verilmiş bir vekilden gelince okur. Konteynerin içinden bakınca vekil
+hiçbir zaman `127.0.0.1` değildir, o yüzden `.env`'de adını siz
+verirsiniz. Vermezseniz bütün ziyaretçiler tek adrese iner, ve giriş
+kısıtı da öyle: herhangi birinin 30 yanlış denemesi paneli 15 dakika
+herkese kapatır.
+
+Vekil sunucunun kendisinde çalışıyorsa (nginx, §8) paneli ona açın:
+`docker` klasöründe `compose.override.yml` adında bir dosya, yalnız
+sunucunun kendisinden erişilen bir portla:
+
+```yaml
+services:
+  panel:
+    ports:
+      - "127.0.0.1:8090:8090"
+```
+
+Konteynerler o vekili **ağın geçit adresinden** gelmiş görür. Yığın bir
+kez ayağa kalktıktan sonra:
+
+```bash
+# <yığın>: .env'deki COMPOSE_PROJECT_NAME
+docker network inspect -f '{{(index .IPAM.Config 0).Gateway}}' <yığın>_default
+
+# Yazdığı adresi .env'e yazın, beacon'ı da yalnız vekile açın:
+#   TRUSTED_PROXIES=172.18.0.1
+#   BEACON_PORT=127.0.0.1:8081
+docker compose up -d
+docker compose restart panel beacon
+```
+
+Vekil bu ağda bir konteynerse onun adresini yazın. İki adres de ağ
+yeniden yaratılınca (`docker compose down`) değişebilir; o zaman yeniden
+bakın. `0.0.0.0/0` kabul edilmez: güvenilen herkes ziyaretçinin adresini
+kendisi söyleyebilir. Yazdığınız liste iki dosyaya da gider; sonradan
+dosyada elle değiştirdiğiniz liste, `.env` değişmedikçe olduğu gibi
+kalır.
+
 **`conf` birimini silmeyin.** `ip_hash_key` orada, ve o anahtar saklanmış
 her satırın takma adını üretiyor: değişirse collector ile beacon'ın
 yazdığı iki yarı birbirini bulamaz olur, hata vermeden.
