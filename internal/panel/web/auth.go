@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"net/netip"
 	"net/url"
 	"strings"
 	"time"
@@ -122,18 +121,16 @@ func (s *Server) submitLogin(w http.ResponseWriter, r *http.Request, lang *ui.La
 	// password has been checked is a throttle that still runs one
 	// argon2id verification per guess - which is the cost the attacker
 	// was going to pay anyway, and the answer they wanted.
-	throttle, err := s.Store.CheckLoginThrottle(ctx, email, addr)
+	//
+	// And the guess is spent here, not when it turns out wrong: see
+	// panel.BeginLoginAttempt.
+	attempt, throttle, err := s.Store.BeginLoginAttempt(ctx, email, addr, panel.StagePassword)
 	if err != nil {
 		s.logger().Error("panel: login throttle", "err", err)
 		s.Renderer.ErrorIn(w, r, http.StatusInternalServerError, lang)
 		return
 	}
 	if throttle.Blocked {
-		s.audit(ctx, panel.AuditEntry{
-			Action: panel.ActionLoginThrottled, ActorKind: panel.PrincipalAnonymous,
-			ActorLabel: email,
-			Detail:     map[string]any{"reason": throttle.Reason},
-		})
 		// A separate sentence from "wrong password", because this one is
 		// actionable: waiting fixes it. It names no account and no
 		// address - which of the two counters fired would tell an
@@ -149,6 +146,7 @@ func (s *Server) submitLogin(w http.ResponseWriter, r *http.Request, lang *ui.La
 	if err != nil {
 		if !errors.Is(err, panel.ErrNotFound) {
 			s.logger().Error("panel: login lookup", "err", err)
+			s.releaseAttempt(ctx, attempt)
 			s.Renderer.ErrorIn(w, r, http.StatusInternalServerError, lang)
 			return
 		}
@@ -157,14 +155,14 @@ func (s *Server) submitLogin(w http.ResponseWriter, r *http.Request, lang *ui.La
 		// response time is a membership oracle for the whole customer
 		// list, readable from anywhere on the internet.
 		panel.VerifyDummy(password)
-		s.recordFailedLogin(r, email, addr)
+		s.auditFailedLogin(ctx, email)
 		refuse()
 		return
 	}
 
 	ok, needsRehash := panel.VerifyPassword(user.PasswordHash, password)
 	if !ok {
-		s.recordFailedLogin(r, email, addr)
+		s.auditFailedLogin(ctx, email)
 		refuse()
 		return
 	}
@@ -173,7 +171,7 @@ func (s *Server) submitLogin(w http.ResponseWriter, r *http.Request, lang *ui.La
 	// password" without knowing the password, which turns the login form
 	// into a way to enumerate suspended accounts.
 	if user.Disabled {
-		s.recordFailedLogin(r, email, addr)
+		s.auditFailedLogin(ctx, email)
 		refuse()
 		return
 	}
@@ -186,7 +184,10 @@ func (s *Server) submitLogin(w http.ResponseWriter, r *http.Request, lang *ui.La
 	// seventy codes checked in 1.6 seconds against a limit of eight per
 	// window (measured, 2026-09-28). The budget is reset by completeLogin,
 	// once there is nothing left to guess.
-	if err := s.Store.RecordLoginAttempt(ctx, email, addr, true); err != nil {
+	//
+	// Only this guess is taken back: it was right.
+	s.releaseAttempt(ctx, attempt)
+	if err := s.Store.RecordLoginSuccess(ctx, email, addr); err != nil {
 		s.logger().Warn("panel: recording login attempt", "err", err)
 	}
 	// Rehash when the stored parameters are behind the current ones.
@@ -241,11 +242,18 @@ func (s *Server) completeLogin(w http.ResponseWriter, r *http.Request, lang *ui.
 	http.Redirect(w, r, s.safeNext(next), http.StatusSeeOther)
 }
 
-func (s *Server) recordFailedLogin(r *http.Request, email string, addr netip.Addr) {
-	ctx := r.Context()
-	if err := s.Store.RecordLoginAttempt(ctx, email, addr, false); err != nil {
-		s.logger().Warn("panel: recording login attempt", "err", err)
+// releaseAttempt gives back a guess that was right, or that nothing could
+// judge. Failing to is logged and nothing more: the budget is then one
+// short until the window passes, which locks nobody out by itself.
+func (s *Server) releaseAttempt(ctx context.Context, a panel.LoginAttempt) {
+	if err := a.Release(ctx); err != nil {
+		s.logger().Warn("panel: releasing a sign-in guess", "err", err)
 	}
+}
+
+// auditFailedLogin files a wrong guess. The guess itself was counted
+// before it was checked.
+func (s *Server) auditFailedLogin(ctx context.Context, email string) {
 	s.audit(ctx, panel.AuditEntry{
 		Action: panel.ActionLoginFailed, ActorKind: panel.PrincipalAnonymous,
 		ActorLabel: email,
@@ -305,18 +313,13 @@ func (s *Server) submitSecondFactor(w http.ResponseWriter, r *http.Request, lang
 	// whose password the attacker already has - a million codes, no
 	// argon2id in the way, and three thirty-second windows valid at
 	// once. The second factor would be decoration.
-	throttle, err := s.Store.CheckLoginThrottle(ctx, user.Email, addr)
+	attempt, throttle, err := s.Store.BeginLoginAttempt(ctx, user.Email, addr, panel.StageSecondFactor)
 	if err != nil {
 		s.logger().Error("panel: second factor throttle", "err", err)
 		s.Renderer.ErrorIn(w, r, http.StatusInternalServerError, lang)
 		return
 	}
 	if throttle.Blocked {
-		s.audit(ctx, panel.AuditEntry{
-			Action: panel.ActionLoginThrottled, ActorKind: panel.PrincipalAnonymous,
-			ActorLabel: user.Email,
-			Detail:     map[string]any{"reason": throttle.Reason, "stage": "second_factor"},
-		})
 		s.renderSecondFactor(w, r, lang, http.StatusTooManyRequests, loginPage{
 			Next: next, RememberedName: user.Name(),
 			Error: s.throttleMessage(ctx, lang, throttle),
@@ -328,6 +331,7 @@ func (s *Server) submitSecondFactor(w http.ResponseWriter, r *http.Request, lang
 	err = s.Store.VerifyTOTP(ctx, user.ID, user.TOTPSecret, code, time.Now())
 	switch {
 	case err == nil:
+		s.releaseAttempt(ctx, attempt)
 		s.completeLogin(w, r, lang, user, next)
 		return
 
@@ -336,7 +340,7 @@ func (s *Server) submitSecondFactor(w http.ResponseWriter, r *http.Request, lang
 		// is wrong" send a person to different places: one waits thirty
 		// seconds, the other checks whether their clock is right or
 		// whether they are reading the wrong account's row.
-		s.recordFailedLogin(r, user.Email, addr)
+		s.auditFailedLogin(ctx, user.Email)
 		s.renderSecondFactor(w, r, lang, http.StatusUnauthorized, loginPage{
 			Next: next, RememberedName: user.Name(),
 			Error: lang.T("giris.hata.kod_kullanildi"),
@@ -344,7 +348,7 @@ func (s *Server) submitSecondFactor(w http.ResponseWriter, r *http.Request, lang
 		return
 
 	case errors.Is(err, panel.ErrTOTPInvalid):
-		s.recordFailedLogin(r, user.Email, addr)
+		s.auditFailedLogin(ctx, user.Email)
 		s.renderSecondFactor(w, r, lang, http.StatusUnauthorized, loginPage{
 			Next: next, RememberedName: user.Name(),
 			Error: lang.T("giris.hata.kod_gecersiz"),
@@ -353,6 +357,7 @@ func (s *Server) submitSecondFactor(w http.ResponseWriter, r *http.Request, lang
 
 	default:
 		s.logger().Error("panel: verifying totp", "err", err)
+		s.releaseAttempt(ctx, attempt)
 		s.Renderer.ErrorIn(w, r, http.StatusInternalServerError, lang)
 	}
 }

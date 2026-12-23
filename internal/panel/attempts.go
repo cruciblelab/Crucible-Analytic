@@ -132,24 +132,19 @@ type Throttle struct {
 	Reason string
 }
 
-// CheckLoginThrottle counts recent failures for an email and an address.
-func (s *Store) CheckLoginThrottle(ctx context.Context, email string, ip netip.Addr) (Throttle, error) {
-	email = loginKey(email)
-
-	var ipArg any
-	if ip.IsValid() {
-		ipArg = ip
-	}
-
+// loginThrottle counts recent failures for an address already passed
+// through loginKey and a client address, on whatever it is given: the pool,
+// or the transaction that is about to spend one.
+func loginThrottle(ctx context.Context, q rowQuerier, key string, ipArg any) (Throttle, error) {
 	var emailLocked bool
 	var ipFailures int
-	err := s.pool.QueryRow(ctx, `
+	err := q.QueryRow(ctx, `
 		SELECT
 		  (SELECT f.locked FROM (`+accountLock("$1")+`) f),
 		  (SELECT count(*) FROM panel_login_attempts a
 		     WHERE NOT a.success AND $2::inet IS NOT NULL AND a.ip = $2
 		       AND a.at > now() - `+windowSQL+`)`,
-		email, ipArg).Scan(&emailLocked, &ipFailures)
+		key, ipArg).Scan(&emailLocked, &ipFailures)
 	if err != nil {
 		return Throttle{}, fmt.Errorf("panel: check login throttle: %w", err)
 	}
@@ -163,21 +158,149 @@ func (s *Store) CheckLoginThrottle(ctx context.Context, email string, ip netip.A
 	return Throttle{}, nil
 }
 
-// RecordLoginAttempt appends an attempt.
+// Where a credential was offered, for the audit entry of a refusal.
+const (
+	StagePassword     = "password"
+	StageSecondFactor = "second_factor"
+	StageRecovery     = "recovery"
+	StageAccount      = "account"
+)
+
+// The two advisory locks an attempt takes, as the first half of
+// pg_advisory_xact_lock's two-key form. Two classes, always taken in this
+// order, so an address and a client address that hash alike cannot make
+// two attempts wait for each other.
+const (
+	loginLockAccount = 0x6c6f6731
+	loginLockAddress = 0x6c6f6732
+)
+
+// LoginAttempt is one guess, already counted against the budget.
+type LoginAttempt struct {
+	store *Store
+	id    int64
+}
+
+// BeginLoginAttempt spends one guess from the account's and the client
+// address's budgets, or says there is none left.
 //
-// Failures for addresses that have no account are recorded too. Those
-// are the most interesting rows in the table: a run of them is somebody
-// working through a list, which is invisible if only real accounts are
-// counted.
-func (s *Store) RecordLoginAttempt(ctx context.Context, email string, ip netip.Addr, success bool) error {
-	var ipArg any
-	if ip.IsValid() {
-		ipArg = ip
+// The guess is recorded as a failure here, before the caller has verified
+// anything, and taken back with Release when it turns out right. The
+// other order - ask, verify, record - was three steps, and requests sent
+// at once all pass the first before any reaches the third: measured on
+// 2026-12-23, 377 of 400 second-factor codes were checked against a
+// budget of five, and with the right code among them the client was
+// signed in. Whoever has the password gets the budget times however many
+// connections they open.
+//
+// Counting and spending happen in one transaction under a lock per
+// account and one per client address, so two requests take turns. The
+// lock is held for two small statements and never while a password is
+// being hashed.
+//
+// A process that dies between the two leaves the guess counted, which is
+// the direction a budget may be wrong in.
+//
+// A refusal writes its audit entry in the same transaction, at most once
+// per window for the account or the client address it is about. It used to
+// be written by each form for every request, before anything expensive
+// had happened: 200 requests from one client added 41.7 MB to a table
+// nothing may delete from.
+func (s *Store) BeginLoginAttempt(ctx context.Context, email string, ip netip.Addr, stage string) (LoginAttempt, Throttle, error) {
+	key := loginKey(email)
+	ipArg := addrOrNull(ip)
+
+	var attempt LoginAttempt
+	var throttle Throttle
+	err := s.inTx(ctx, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1, hashtext($2))`,
+			loginLockAccount, key); err != nil {
+			return fmt.Errorf("panel: lock sign-in account: %w", err)
+		}
+		if ip.IsValid() {
+			if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1, hashtext($2))`,
+				loginLockAddress, ip.String()); err != nil {
+				return fmt.Errorf("panel: lock sign-in address: %w", err)
+			}
+		}
+
+		var err error
+		if throttle, err = loginThrottle(ctx, tx, key, ipArg); err != nil {
+			return err
+		}
+		if throttle.Blocked {
+			return recordThrottled(ctx, tx, key, ip, stage, throttle.Reason)
+		}
+		if err := tx.QueryRow(ctx,
+			`INSERT INTO panel_login_attempts (email, ip, success) VALUES ($1, $2, false) RETURNING id`,
+			key, ipArg).Scan(&attempt.id); err != nil {
+			return fmt.Errorf("panel: record login attempt: %w", err)
+		}
+		attempt.store = s
+		return nil
+	})
+	if err != nil {
+		return LoginAttempt{}, Throttle{}, err
 	}
+	return attempt, throttle, nil
+}
+
+// recordThrottled files a refused attempt, unless this window already has
+// an entry for the same account or, when it is the client address that is
+// out of guesses, for the same address.
+func recordThrottled(ctx context.Context, tx pgx.Tx, key string, ip netip.Addr, stage, reason string) error {
+	var known bool
+	if err := tx.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM panel_audit_log
+			 WHERE time > now() - `+windowSQL+` AND action = $1
+			   AND detail->>'reason' = $2
+			   AND CASE WHEN $2 = 'ip' THEN ip = $3::inet ELSE actor_label = $4 END)`,
+		ActionLoginThrottled, reason, addrOrNull(ip), key).Scan(&known); err != nil {
+		return fmt.Errorf("panel: look for an earlier refusal: %w", err)
+	}
+	if known {
+		return nil
+	}
+	entry := AuditEntry{
+		Action: ActionLoginThrottled, ActorKind: PrincipalAnonymous, ActorLabel: key,
+		Detail: map[string]any{"reason": reason, "stage": stage},
+	}
+	if ip.IsValid() {
+		entry.IP = &ip
+	}
+	_, err := recordIn(ctx, tx, entry)
+	return err
+}
+
+// Release takes back a guess that was right, or that nothing judged - the
+// database failed before the credential could be checked. A wrong one is
+// never released.
+//
+// Its own row and no other. Forgetting the account's other failures is
+// ClearLoginFailures, which only a completed sign-in may do.
+func (a LoginAttempt) Release(ctx context.Context) error {
+	if a.store == nil {
+		return nil
+	}
+	if _, err := a.store.pool.Exec(ctx,
+		`DELETE FROM panel_login_attempts WHERE id = $1 AND NOT success`, a.id); err != nil {
+		return fmt.Errorf("panel: release login attempt: %w", err)
+	}
+	return nil
+}
+
+// RecordLoginSuccess appends a sign-in whose password was right.
+//
+// Failures are recorded by BeginLoginAttempt, for addresses that have no
+// account too. Those are the most interesting rows in the table: a run of
+// them is somebody working through a list, which is invisible if only
+// real accounts are counted.
+func (s *Store) RecordLoginSuccess(ctx context.Context, email string, ip netip.Addr) error {
 	if _, err := s.pool.Exec(ctx,
-		`INSERT INTO panel_login_attempts (email, ip, success) VALUES ($1,$2,$3)`,
-		loginKey(email), ipArg, success); err != nil {
-		return fmt.Errorf("panel: record login attempt: %w", err)
+		`INSERT INTO panel_login_attempts (email, ip, success) VALUES ($1, $2, true)`,
+		loginKey(email), addrOrNull(ip)); err != nil {
+		return fmt.Errorf("panel: record login: %w", err)
 	}
 	return nil
 }

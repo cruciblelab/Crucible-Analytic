@@ -93,18 +93,13 @@ func (s *Server) submitRecovery(w http.ResponseWriter, r *http.Request, lang *ui
 		return
 	}
 
-	throttle, err := s.Store.CheckLoginThrottle(ctx, email, addr)
+	attempt, throttle, err := s.Store.BeginLoginAttempt(ctx, email, addr, panel.StageRecovery)
 	if err != nil {
 		s.logger().Error("panel: recovery throttle", "err", err)
 		s.Renderer.ErrorIn(w, r, http.StatusInternalServerError, lang)
 		return
 	}
 	if throttle.Blocked {
-		s.audit(ctx, panel.AuditEntry{
-			Action: panel.ActionLoginThrottled, ActorKind: panel.PrincipalAnonymous,
-			ActorLabel: email,
-			Detail:     map[string]any{"reason": throttle.Reason, "form": "recovery"},
-		})
 		refuse(http.StatusTooManyRequests, s.throttleMessage(ctx, lang, throttle))
 		return
 	}
@@ -112,6 +107,7 @@ func (s *Server) submitRecovery(w http.ResponseWriter, r *http.Request, lang *ui
 	hash, err := panel.HashPassword(password)
 	if err != nil {
 		s.logger().Error("panel: hashing password", "err", err)
+		s.releaseAttempt(ctx, attempt)
 		s.Renderer.ErrorIn(w, r, http.StatusInternalServerError, lang)
 		return
 	}
@@ -119,16 +115,15 @@ func (s *Server) submitRecovery(w http.ResponseWriter, r *http.Request, lang *ui
 	result, err := s.Store.UseRecoveryCode(ctx, email, typed, hash, clear, addr)
 	if err != nil {
 		if errors.Is(err, panel.ErrRecoveryInvalid) {
-			if err := s.Store.RecordLoginAttempt(ctx, email, addr, false); err != nil {
-				s.logger().Warn("panel: recording a failed recovery", "err", err)
-			}
 			refuse(http.StatusUnauthorized, lang.T("kurtarma.hata.gecersiz"))
 			return
 		}
 		s.logger().Error("panel: using a recovery code", "err", err)
+		s.releaseAttempt(ctx, attempt)
 		s.Renderer.ErrorIn(w, r, http.StatusInternalServerError, lang)
 		return
 	}
+	s.releaseAttempt(ctx, attempt)
 
 	// Recorded before the session exists, so the trail survives a
 	// failure to sign them in. This is the one entrance that goes round

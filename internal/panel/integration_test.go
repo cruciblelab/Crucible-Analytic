@@ -1499,20 +1499,15 @@ func TestStore_RealDB_LoginThrottling(t *testing.T) {
 	email := "victim-" + ns + "@example.com"
 	attacker := netip.MustParseAddr("203.0.113.66")
 
-	if th, err := s.CheckLoginThrottle(ctx, email, attacker); err != nil || th.Blocked {
-		t.Fatalf("a fresh account was throttled: %+v (%v)", th, err)
+	if th := throttleNow(t, s, email, attacker); th.Blocked {
+		t.Fatalf("a fresh account was throttled: %+v", th)
 	}
 
 	for range maxFailuresPerEmail {
-		if err := s.RecordLoginAttempt(ctx, email, attacker, false); err != nil {
-			t.Fatalf("RecordLoginAttempt: %v", err)
-		}
+		recordFailure(t, s, email, attacker)
 	}
 
-	th, err := s.CheckLoginThrottle(ctx, email, attacker)
-	if err != nil {
-		t.Fatalf("CheckLoginThrottle: %v", err)
-	}
+	th := throttleNow(t, s, email, attacker)
 	if !th.Blocked || th.Reason != "email" {
 		t.Errorf("throttle = %+v, want blocked on the email counter", th)
 	}
@@ -1523,8 +1518,8 @@ func TestStore_RealDB_LoginThrottling(t *testing.T) {
 	if err := s.ClearLoginFailures(ctx, email); err != nil {
 		t.Fatalf("ClearLoginFailures: %v", err)
 	}
-	if th, err := s.CheckLoginThrottle(ctx, email, attacker); err != nil || th.Blocked {
-		t.Errorf("still throttled after a successful login: %+v (%v)", th, err)
+	if th := throttleNow(t, s, email, attacker); th.Blocked {
+		t.Errorf("still throttled after a successful login: %+v", th)
 	}
 }
 
@@ -1534,24 +1529,18 @@ func TestStore_RealDB_LoginThrottling(t *testing.T) {
 func TestStore_RealDB_ThrottlesPasswordSprayingAcrossAccounts(t *testing.T) {
 	ns := "panel-spray"
 	s := newTestStore(t, ns)
-	ctx := context.Background()
 	attacker := netip.MustParseAddr("203.0.113.77")
 
 	for i := range maxFailuresPerIP {
 		email := fmt.Sprintf("target%d-%s@example.com", i, ns)
-		if err := s.RecordLoginAttempt(ctx, email, attacker, false); err != nil {
-			t.Fatalf("RecordLoginAttempt: %v", err)
-		}
+		recordFailure(t, s, email, attacker)
 		// Each individual account is nowhere near its own limit.
-		if th, err := s.CheckLoginThrottle(ctx, email, netip.MustParseAddr("198.51.100.1")); err != nil || th.Blocked {
+		if th := throttleNow(t, s, email, netip.MustParseAddr("198.51.100.1")); th.Blocked {
 			t.Fatalf("account %s was blocked by its own counter, which is not what this test is about", email)
 		}
 	}
 
-	th, err := s.CheckLoginThrottle(ctx, "fresh-"+ns+"@example.com", attacker)
-	if err != nil {
-		t.Fatalf("CheckLoginThrottle: %v", err)
-	}
+	th := throttleNow(t, s, "fresh-"+ns+"@example.com", attacker)
 	if !th.Blocked || th.Reason != "ip" {
 		t.Errorf("throttle = %+v, want blocked on the address counter", th)
 	}

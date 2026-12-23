@@ -36,24 +36,38 @@ func failedAgo(t *testing.T, admin *pgxpool.Pool, email string, ago time.Duratio
 	}
 }
 
+// recordFailure writes one failed attempt as it stands after a wrong guess,
+// past the budget too - which BeginLoginAttempt would refuse to do.
+func recordFailure(t *testing.T, s *Store, email string, ip netip.Addr) {
+	t.Helper()
+	if _, err := s.pool.Exec(context.Background(),
+		`INSERT INTO panel_login_attempts (email, ip, success) VALUES ($1, $2, false)`,
+		loginKey(email), addrOrNull(ip)); err != nil {
+		t.Fatalf("recording a failure: %v", err)
+	}
+}
+
+// throttleNow reads the two counters without spending a guess.
+func throttleNow(t *testing.T, s *Store, email string, ip netip.Addr) Throttle {
+	t.Helper()
+	th, err := loginThrottle(context.Background(), s.pool, loginKey(email), addrOrNull(ip))
+	if err != nil {
+		t.Fatalf("loginThrottle: %v", err)
+	}
+	return th
+}
+
 func failTimes(t *testing.T, s *Store, email string, n int) {
 	t.Helper()
 	for range n {
-		if err := s.RecordLoginAttempt(context.Background(), email,
-			netip.MustParseAddr("203.0.113.41"), false); err != nil {
-			t.Fatalf("RecordLoginAttempt: %v", err)
-		}
+		recordFailure(t, s, email, netip.MustParseAddr("203.0.113.41"))
 	}
 }
 
 func blocked(t *testing.T, s *Store, email string) bool {
 	t.Helper()
 	// An address nobody else uses, so only the account counter can fire.
-	th, err := s.CheckLoginThrottle(context.Background(), email, netip.MustParseAddr("198.51.100.200"))
-	if err != nil {
-		t.Fatalf("CheckLoginThrottle: %v", err)
-	}
-	return th.Blocked
+	return throttleNow(t, s, email, netip.MustParseAddr("198.51.100.200")).Blocked
 }
 
 func unlockEntries(t *testing.T, s *Store, email string) int {
@@ -568,4 +582,44 @@ func refuseUnlockEntryFor(t *testing.T, email string) {
 // quoteLiteral is s as an SQL string literal.
 func quoteLiteral(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", "''") + "'"
+}
+
+// Guesses at one account from many addresses at once. Each address has its
+// own budget and its own lock, so the account's lock is the only thing that
+// makes these take turns (PLAN §X1).
+func TestOneAccountsBudgetHoldsAgainstManyAddresses(t *testing.T) {
+	ns := "panel-cok-adres"
+	s := newTestStore(t, ns)
+	email := "hedef-" + ns + "@example.com"
+
+	const guesses = 40
+	var (
+		wg       sync.WaitGroup
+		mu       sync.Mutex
+		admitted int
+		start    = make(chan struct{})
+	)
+	for i := range guesses {
+		ip := netip.AddrFrom4([4]byte{198, 18, 7, byte(i + 1)})
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			_, th, err := s.BeginLoginAttempt(context.Background(), email, ip, StagePassword)
+			if err != nil {
+				t.Errorf("BeginLoginAttempt: %v", err)
+				return
+			}
+			if !th.Blocked {
+				mu.Lock()
+				admitted++
+				mu.Unlock()
+			}
+		}()
+	}
+	close(start)
+	wg.Wait()
+	if admitted != 5 {
+		t.Errorf("%d of %d guesses at one account from %d addresses were admitted, want 5", admitted, guesses, guesses)
+	}
 }

@@ -100,3 +100,85 @@ func TestOnlyACompletedSignInResetsTheSignInBudget(t *testing.T) {
 			callers, want)
 	}
 }
+
+// credentialChecks are the calls that say whether a guess was right.
+var credentialChecks = map[string]bool{"VerifyPassword": true, "VerifyTOTP": true, "UseRecoveryCode": true}
+
+// uncountedChecks are the functions that ask one without spending a guess,
+// and why each may.
+var uncountedChecks = map[string]string{
+	"confirmTOTP": "checks a code against a secret this session is enrolling and is holding itself; there is nothing to guess",
+}
+
+// Every function of the panel that checks a credential spends the guess
+// first (panel.BeginLoginAttempt).
+//
+// The account page asked for the password in three places and counted none
+// of them, and the forms that did count asked first and recorded last,
+// which any number of simultaneous requests walk through. A new door into
+// the account has to answer the same question, so the rule is over the
+// tree and not over the doors that exist today.
+func TestEveryCredentialCheckSpendsAGuessFirst(t *testing.T) {
+	root := repoRoot(t)
+	fset := token.NewFileSet()
+	files, err := filepath.Glob(filepath.Join(root, "internal", "panel", "web", "*.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	checked, exempted := 0, map[string]bool{}
+	for _, path := range files {
+		if strings.HasSuffix(path, "_test.go") {
+			continue
+		}
+		file, err := parser.ParseFile(fset, path, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, decl := range file.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok || fn.Body == nil {
+				continue
+			}
+			var begins, checks token.Pos
+			ast.Inspect(fn.Body, func(n ast.Node) bool {
+				call, ok := n.(*ast.CallExpr)
+				if !ok {
+					return true
+				}
+				sel, ok := call.Fun.(*ast.SelectorExpr)
+				if !ok {
+					return true
+				}
+				if sel.Sel.Name == "BeginLoginAttempt" && begins == token.NoPos {
+					begins = call.Pos()
+				}
+				if credentialChecks[sel.Sel.Name] && checks == token.NoPos {
+					checks = call.Pos()
+				}
+				return true
+			})
+			if checks == token.NoPos {
+				continue
+			}
+			if _, ok := uncountedChecks[fn.Name.Name]; ok {
+				exempted[fn.Name.Name] = true
+				continue
+			}
+			checked++
+			if begins == token.NoPos || begins > checks {
+				t.Errorf("%s: %s checks a credential without spending a guess first; call "+
+					"Store.BeginLoginAttempt before it, or say in uncountedChecks why there is nothing to guess",
+					fset.Position(checks), fn.Name.Name)
+			}
+		}
+	}
+	if checked < 4 {
+		t.Errorf("found %d functions that check a credential, want at least the password, code, recovery and "+
+			"account forms; this check is not seeing them", checked)
+	}
+	for name := range uncountedChecks {
+		if !exempted[name] {
+			t.Errorf("uncountedChecks exempts %s, which checks no credential any more", name)
+		}
+	}
+}

@@ -770,7 +770,7 @@ func TestListenAndServeDrainsOnCancel(t *testing.T) {
 // # The missing half of a fix that is already here
 //
 // clearAttempts in setupTestServer was written for this same symptom and
-// clears by *email*. CheckLoginThrottle blocks on either counter, and the
+// clears by *email*. The sign-in throttle blocks on either counter, and the
 // address one is the half nothing was clearing - so the fix held until
 // enough tests shared the address, which is a slower version of the same
 // bug rather than its absence. Both halves now.

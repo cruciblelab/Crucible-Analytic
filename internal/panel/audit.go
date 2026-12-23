@@ -278,20 +278,32 @@ func recordIn(ctx context.Context, q rowQuerier, e AuditEntry) (int64, error) {
 	// the one log that is append-only on purpose. The text columns are
 	// cleaned rather than refused, as everywhere else this product writes
 	// what somebody else chose; the entry is what matters.
+	//
+	// And bounded, for the same reason: the label is as long as the form
+	// it was typed into, nothing may delete from this table, and one
+	// address of 200 KB was one row of 200 KB.
 	var id int64
 	err = q.QueryRow(ctx, `
 		INSERT INTO panel_audit_log
 		  (actor_kind, actor_id, actor_label, action, site_id, target, detail, ip, user_agent)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
 		RETURNING id`,
-		string(e.ActorKind), actorID, textsafe.Storable(e.ActorLabel), e.Action,
-		textsafe.Storable(e.SiteID), textsafe.Storable(e.Target), detail, ip,
-		textsafe.Storable(e.UserAgent)).
+		string(e.ActorKind), actorID, auditText(e.ActorLabel), e.Action,
+		auditText(e.SiteID), auditText(e.Target), detail, ip, auditText(e.UserAgent)).
 		Scan(&id)
 	if err != nil {
 		return 0, fmt.Errorf("panel: record audit entry: %w", err)
 	}
 	return id, nil
+}
+
+// maxAuditTextBytes bounds each text column of an entry. Above the longest
+// value the product itself writes - an e-mail address, a site id, a
+// target - so only somebody else's text is ever cut.
+const maxAuditTextBytes = 1024
+
+func auditText(s string) string {
+	return textsafe.FitBytes(textsafe.Storable(s), maxAuditTextBytes)
 }
 
 // RecordFor is Record with the actor filled in from a principal, which

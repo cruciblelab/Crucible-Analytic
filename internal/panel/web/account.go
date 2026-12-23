@@ -6,6 +6,7 @@ import (
 	"errors"
 	"image/png"
 	"net/http"
+	"net/netip"
 	"strconv"
 	"strings"
 	"time"
@@ -132,7 +133,7 @@ func (s *Server) saveAccount(w http.ResponseWriter, r *http.Request, lang *ui.La
 	case "ad":
 		data = s.saveDisplayName(ctx, lang, user, r.PostFormValue("ad"))
 	case "parola":
-		data = s.savePassword(ctx, lang, user, p,
+		data = s.savePassword(ctx, lang, user, p, s.clientAddr(r),
 			r.PostFormValue("mevcut_parola"),
 			r.PostFormValue("yeni_parola"),
 			r.PostFormValue("yeni_parola_tekrar"))
@@ -146,7 +147,7 @@ func (s *Server) saveAccount(w http.ResponseWriter, r *http.Request, lang *ui.La
 		s.Sessions.ClearPendingTOTP(ctx)
 		data = accountPage{Message: lang.T("hesap.2fa.vazgecildi")}
 	case "2fa-kapat":
-		data = s.disableTOTP(ctx, lang, user, p, r.PostFormValue("mevcut_parola"))
+		data = s.disableTOTP(ctx, lang, user, p, s.clientAddr(r), r.PostFormValue("mevcut_parola"))
 	default:
 		data = accountPage{Message: lang.T("hesap.hata.bilinmeyen"), Failed: true}
 	}
@@ -167,11 +168,9 @@ func (s *Server) regenerateRecoveryCodes(w http.ResponseWriter, r *http.Request,
 	lang *ui.Language, user panel.User, p panel.Principal) {
 
 	ctx := r.Context()
-	ok, _ := panel.VerifyPassword(user.PasswordHash, r.PostFormValue("mevcut_parola"))
-	if !ok {
-		s.renderAccount(w, r, lang, p, accountPage{
-			Message: lang.T("hesap.hata.mevcut_parola"), Failed: true,
-		})
+	if refused, ok := s.confirmPassword(ctx, lang, user, p, s.clientAddr(r),
+		r.PostFormValue("mevcut_parola"), "recovery_codes"); !ok {
+		s.renderAccount(w, r, lang, p, refused)
 		return
 	}
 
@@ -206,17 +205,44 @@ func (s *Server) saveDisplayName(ctx context.Context, lang *ui.Language, user pa
 	return accountPage{Message: lang.T("hesap.ad_kaydedildi")}
 }
 
+// confirmPassword asks for the account's own password again, for a change a
+// borrowed session must not be able to make: a new password, a set of
+// recovery codes, the second factor turned off. When it returns false the
+// page to draw comes with it.
+//
+// Counted against the same budget as the sign-in forms
+// (panel.BeginLoginAttempt). It was counted against nothing: whoever held a
+// session - a shared machine, a stolen cookie - could try passwords here
+// without limit, and the right one prints codes that outlive the session.
+func (s *Server) confirmPassword(ctx context.Context, lang *ui.Language, user panel.User,
+	p panel.Principal, addr netip.Addr, typed, purpose string) (accountPage, bool) {
+
+	attempt, throttle, err := s.Store.BeginLoginAttempt(ctx, user.Email, addr, panel.StageAccount)
+	if err != nil {
+		s.logger().Error("panel: account password throttle", "err", err)
+		return accountPage{Message: lang.T("hesap.hata.kaydedilemedi"), Failed: true}, false
+	}
+	if throttle.Blocked {
+		return accountPage{Message: s.throttleMessage(ctx, lang, throttle), Failed: true}, false
+	}
+	if ok, _ := panel.VerifyPassword(user.PasswordHash, typed); !ok {
+		s.auditFor(ctx, p, panel.AuditEntry{
+			Action: panel.ActionLoginFailed,
+			Detail: map[string]any{"stage": purpose},
+		})
+		return accountPage{Message: lang.T("hesap.hata.mevcut_parola"), Failed: true}, false
+	}
+	s.releaseAttempt(ctx, attempt)
+	return accountPage{}, true
+}
+
 func (s *Server) savePassword(ctx context.Context, lang *ui.Language, user panel.User, p panel.Principal,
-	current, next, repeat string) accountPage {
+	addr netip.Addr, current, next, repeat string) accountPage {
 
 	// The current password, first and always. Everything else on this
 	// page is a preference; this one is the account.
-	if ok, _ := panel.VerifyPassword(user.PasswordHash, current); !ok {
-		s.auditFor(ctx, p, panel.AuditEntry{
-			Action: panel.ActionLoginFailed,
-			Detail: map[string]any{"stage": "password_change"},
-		})
-		return accountPage{Message: lang.T("hesap.hata.mevcut_parola"), Failed: true}
+	if refused, ok := s.confirmPassword(ctx, lang, user, p, addr, current, "password_change"); !ok {
+		return refused
 	}
 	if next != repeat {
 		return accountPage{Message: lang.T("hesap.hata.parolalar_farkli"), Failed: true}
@@ -338,7 +364,7 @@ func (s *Server) confirmTOTP(ctx context.Context, lang *ui.Language, user panel.
 }
 
 func (s *Server) disableTOTP(ctx context.Context, lang *ui.Language, user panel.User,
-	p panel.Principal, current string) accountPage {
+	p panel.Principal, addr netip.Addr, current string) accountPage {
 
 	if !user.HasTOTP() {
 		return accountPage{Message: lang.T("hesap.hata.2fa_yok"), Failed: true}
@@ -346,12 +372,8 @@ func (s *Server) disableTOTP(ctx context.Context, lang *ui.Language, user panel.
 	// Turning a second factor off is exactly the move somebody with a
 	// stolen session wants to make first, and it is the only account
 	// change that lowers a defence. It costs the password.
-	if ok, _ := panel.VerifyPassword(user.PasswordHash, current); !ok {
-		s.auditFor(ctx, p, panel.AuditEntry{
-			Action: panel.ActionLoginFailed,
-			Detail: map[string]any{"stage": "totp_disable"},
-		})
-		return accountPage{Message: lang.T("hesap.hata.mevcut_parola"), Failed: true}
+	if refused, ok := s.confirmPassword(ctx, lang, user, p, addr, current, "totp_disable"); !ok {
+		return refused
 	}
 	if err := s.Store.SetTOTPSecret(ctx, user.ID, ""); err != nil {
 		s.logger().Error("panel: clearing totp secret", "err", err)
