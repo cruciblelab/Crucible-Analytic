@@ -1465,6 +1465,21 @@ if [ "${DRY_RUN}" -eq 0 ] && [ "${WANT_SYSTEMD}" -eq 1 ]; then
   id -u "${RUN_AS_UPGRADER}" >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin "${RUN_AS_UPGRADER}"
   chown "${RUN_AS}:${RUN_AS}" "${LOG_DIR}" "${STATE_DIR}"
 
+  # Where the backups go, for the day somebody uncomments [backup] dir.
+  #
+  # The state directory is the services' and the upgrader is another
+  # account, so it could not create this itself: every backup was refused,
+  # and so was every schema upgrade, which takes one first. Made here with
+  # the owner and the mode the upgrader would have given it - a backup
+  # holds what the services may not read.
+  #
+  # -h, because the parent belongs to ${RUN_AS}: a link that account put
+  # here must not decide what root hands to the upgrader.
+  if [ ! -e "${STATE_DIR}/yedek" ] && [ ! -L "${STATE_DIR}/yedek" ]; then
+    mkdir -m 0700 "${STATE_DIR}/yedek"
+  fi
+  chown -h "${RUN_AS_UPGRADER}:${RUN_AS_UPGRADER}" "${STATE_DIR}/yedek"
+
   # And the configuration those units are about to read.
   #
   # Missing until it was measured, and the effect was total: this script

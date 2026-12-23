@@ -2555,6 +2555,19 @@ beş dakikada bir yeniden sorar.
 dir = "/var/lib/crucible-analytic/yedek"
 ```
 
+Dizini `install.sh` oluşturur ve `crucible-upgrader` hesabına verir.
+Elle kurduysanız, bu sürümden önce kurulmuş bir makinede satırı
+açıyorsanız ya da durum dizininin altında başka bir ad seçtiyseniz bunu
+siz yapın — durum dizini `crucible` hesabının, yani yükseltici orada
+dizin oluşturamaz:
+
+```bash
+install -d -o crucible-upgrader -g crucible-upgrader -m 0700 \
+        /var/lib/crucible-analytic/yedek
+```
+
+(Konteynerde gerek yok: orada bütün servisler tek hesapla koşuyor.)
+
 Yazılmadıkça bu kurulum yedek almaz: düğmeye basılırsa istek satırına
 "yedek dizini yapılandırılmamış" yazılır ve orada biter. Sessizce
 beklemez.

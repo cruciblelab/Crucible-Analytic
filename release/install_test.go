@@ -1466,6 +1466,133 @@ func TestTheUpgraderCanReadWhatASecretsBackupNeeds(t *testing.T) {
 	}
 }
 
+// TestABackupCanBeWrittenWhereTheGuidePutsIt.
+//
+// The guide says one line turns backups on: `[backup] dir` under the state
+// directory. install.sh gave that directory to the services' account and
+// the upgrader runs as its own, so creating anything in it was refused -
+// every backup failed, and so did every schema upgrade, which takes one
+// first. The unit's ReadWritePaths had been fixed for exactly this and the
+// owner underneath had not been looked at.
+//
+// Asked as the account, against what the installer left behind. The path
+// is read out of the example, since that is the line people uncomment.
+func TestABackupCanBeWrittenWhereTheGuidePutsIt(t *testing.T) {
+	const db = "ca_install_backupdir_test"
+	if os.Geteuid() != 0 {
+		t.Skip("the systemd stage needs root (it creates system accounts)")
+	}
+	for _, tool := range []string{"useradd", "groupadd", "usermod", "su"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("%s is not on PATH; this test runs as the service accounts", tool)
+		}
+	}
+	const runAs, runAsUpgrader, confGroup = "crucible", "crucible-upgrader", "crucible-conf"
+	for _, account := range []string{runAs, runAsUpgrader} {
+		if _, err := exec.Command("id", "-u", account).Output(); err != nil {
+			t.Cleanup(func() { _ = exec.Command("userdel", account).Run() })
+		}
+	}
+	if err := exec.Command("getent", "group", confGroup).Run(); err != nil {
+		t.Cleanup(func() { _ = exec.Command("groupdel", confGroup).Run() })
+	}
+
+	const shipped = "/var/lib/crucible-analytic"
+	line := regexp.MustCompile(`(?m)^# dir = "` + shipped + `/([^"/]+)"$`)
+	m := line.FindStringSubmatch(readFile(t, repoRoot(t), "upgrader.example.toml"))
+	if m == nil {
+		t.Fatalf("upgrader.example.toml no longer suggests a backup directory under %s", shipped)
+	}
+	if guide := `dir = "` + shipped + "/" + m[1] + `"`; !strings.Contains(readFile(t, repoRoot(t), "KURULUM.md"), guide) {
+		t.Errorf("KURULUM.md does not say %s, so the guide and the example name two directories", guide)
+	}
+
+	demoteServiceSuperusers(t)
+	scratchDatabase(t, db)
+	confDir, stateDir := t.TempDir(), t.TempDir()
+	for _, leaf := range []string{confDir, stateDir} {
+		for dir := leaf; dir != "/" && dir != "."; dir = filepath.Dir(dir) {
+			if err := os.Chmod(dir, 0o711); err != nil {
+				t.Fatalf("opening the temp chain: %v", err)
+			}
+		}
+	}
+
+	install := func() {
+		t.Helper()
+		cmd := exec.Command("./release/install.sh") // no --no-systemd: that is the point
+		cmd.Dir = repoRoot(t)
+		cmd.Env = append(os.Environ(),
+			"SUPERUSER_DSN="+dsnFor(superuserDSN(t), db), "DB_NAME="+db,
+			"CONF_DIR="+confDir, "STATE_DIR="+stateDir,
+			"SYSTEMD_DIR="+t.TempDir(), "PREFIX="+t.TempDir(), "LOG_DIR="+t.TempDir(),
+		)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("install.sh failed:\n%s", out)
+		}
+	}
+	as := func(account, script string) error {
+		out, err := exec.Command("su", "-s", "/bin/sh", account, "-c", script).CombinedOutput()
+		if err != nil {
+			return fmt.Errorf("%w: %s", err, strings.TrimSpace(string(out)))
+		}
+		return nil
+	}
+	backups := filepath.Join(stateDir, m[1])
+
+	install()
+	if info, err := os.Stat(backups); err != nil {
+		t.Errorf("install.sh made no backup directory: %v", err)
+	} else if info.Mode().Perm() != 0o700 {
+		t.Errorf("the backup directory is %04o, want 0700", info.Mode().Perm())
+	}
+	// What the upgrader does before its first write: make the directory
+	// if it is missing, set its mode, create a file.
+	if err := as(runAsUpgrader, fmt.Sprintf(
+		"mkdir -p %[1]s && chmod 0700 %[1]s && echo veri > %[1]s/a.tar.gz && chmod 0600 %[1]s/a.tar.gz", backups)); err != nil {
+		t.Fatalf("the upgrader cannot write a backup where the guide puts them, so every "+
+			"backup and every schema upgrade fails: %v", err)
+	}
+
+	// Not the services: a backup holds the panel's password hashes and
+	// every row their own roles may not read.
+	if err := as(runAs, "cat "+backups+"/a.tar.gz >/dev/null"); err == nil {
+		t.Errorf("%s can read a backup, and it runs the panel and the collector", runAs)
+	}
+	if err := as(runAs, "ls "+backups); err == nil {
+		t.Errorf("%s can list the backups", runAs)
+	}
+	// And the state directory is still the services' own.
+	if err := as(runAs, "echo x > "+stateDir+"/known_bots.json"); err != nil {
+		t.Errorf("the collector can no longer write its own state: %v", err)
+	}
+
+	// A second run is how somebody upgrades by hand.
+	install()
+	if err := as(runAsUpgrader, "cat "+backups+"/a.tar.gz >/dev/null"); err != nil {
+		t.Errorf("re-installing took the upgrader's backups away from it: %v", err)
+	}
+
+	// The guide's own command, for a machine that has no such directory.
+	command := regexp.MustCompile(`(?m)^install -d [^\n]*\\\n +` + shipped + `/\S+$`).
+		FindString(readFile(t, repoRoot(t), "KURULUM.md"))
+	if command == "" {
+		t.Fatal("KURULUM.md no longer gives a command that makes the backup directory")
+	}
+	if err := os.RemoveAll(backups); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("sh", "-ec", strings.ReplaceAll(command, shipped, stateDir)).CombinedOutput(); err != nil {
+		t.Fatalf("the guide's command failed: %v\n%s\n%s", err, command, out)
+	}
+	if err := as(runAsUpgrader, "touch "+backups+"/b.tar.gz"); err != nil {
+		t.Errorf("after the guide's command the upgrader still cannot write there: %v", err)
+	}
+	if err := as(runAs, "ls "+backups); err == nil {
+		t.Errorf("after the guide's command %s can list the backups", runAs)
+	}
+}
+
 // TestTheIPKeyIsNoMoreExposedThanTheFilesThatAlreadyCarryIt.
 //
 // install.sh used to keep ip_hash_key root-only and now gives it the

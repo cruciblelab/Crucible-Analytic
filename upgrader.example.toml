@@ -131,6 +131,11 @@ schema_admin_dsn = "postgres://schema_admin:change-me@localhost:5432/analytics"
 # yüzden yazılabilir yol orada sabit, dizin ise burada seçiliyor; ikisini
 # uzlaştıran şey bu.
 #
+# Aşağıdaki dizini install.sh yükselticinin hesabına açar. Durum dizini
+# `crucible` hesabının, o yüzden altında başka bir ad seçerseniz dizini
+# kendiniz oluşturup crucible-upgrader'a vermeniz gerekir (KURULUM.md,
+# "Yedek"); yükseltici orada dizin oluşturamaz.
+#
 # Başka bir yere işaret ederseniz yükseltici açılışta günlüğe hata
 # yazıyor ("dizin yazılamıyor"). Sessizce beklemiyor, çünkü bu ayarın
 # yanlış olması yalnız yedeği değil şema yükseltmesini de durduruyor:
