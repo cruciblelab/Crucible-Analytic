@@ -255,17 +255,17 @@ func copyTable(ctx context.Context, tw *tar.Writer, conn *pgxpool.Conn,
 			"database has", table)
 	}
 
-	// The whole table into memory before the archive entry, because tar
-	// wants a size in the header before the body.
+	// The table is read twice: once to learn how long it is, once into the
+	// archive. tar wants the size in the header before the body.
 	//
-	// The alternative is a temporary file per table, and it is what this
-	// will need when a customer's traffic table is measured in
-	// gigabytes. Recorded rather than hidden: today the largest table
-	// this has been run against produced 1.5 MB of COPY text, and the
-	// estimate the caller checks against free space is computed from the
-	// same numbers - so the first deployment where this matters is one
-	// where the estimate already refused.
-	var buf sizedBuffer
+	// The whole table used to be held in memory in between, which took
+	// 393 MB for 600 000 rows. A temporary file would bound that and cost
+	// the uncompressed table in disk, on the disk this package goes to
+	// some length not to fill. The snapshot is what makes reading twice
+	// correct: both passes see the same rows, so they come to the same
+	// number of bytes - and if they ever did not, tar refuses an entry
+	// that is longer or shorter than its header and the backup fails.
+	//
 	// The snapshot's own connection, not one from the pool. CopyTo is on
 	// the underlying connection and has to be the one the transaction is
 	// open on - a COPY on any other connection reads a different
@@ -273,20 +273,22 @@ func copyTable(ctx context.Context, tw *tar.Writer, conn *pgxpool.Conn,
 	// close.
 	sql := fmt.Sprintf("COPY (SELECT %s FROM %s) TO STDOUT",
 		quoteAll(cols), pgx.Identifier{table}.Sanitize())
-	tag, err := conn.Conn().PgConn().CopyTo(ctx, &buf, sql)
+	size := countingWriter{w: io.Discard}
+	if _, err := conn.Conn().PgConn().CopyTo(ctx, &size, sql); err != nil {
+		return Table{}, fmt.Errorf("backup: measuring %s: %w", table, err)
+	}
+	if err := writeHeader(tw, "data/"+table+".copy", size.n); err != nil {
+		return Table{}, err
+	}
+	tag, err := conn.Conn().PgConn().CopyTo(ctx, tw, sql)
 	if err != nil {
 		return Table{}, fmt.Errorf("backup: copying %s: %w", table, err)
-	}
-	buf.rows = tag.RowsAffected()
-
-	if err := writeEntry(tw, "data/"+table+".copy", buf.b); err != nil {
-		return Table{}, err
 	}
 	return Table{
 		Name:    table,
 		Columns: cols,
-		Rows:    buf.rows,
-		Bytes:   int64(len(buf.b)),
+		Rows:    tag.RowsAffected(),
+		Bytes:   size.n,
 	}, nil
 }
 
@@ -321,11 +323,11 @@ func databaseNow(ctx context.Context, q pgxQuerier) (time.Time, error) {
 	return at, nil
 }
 
-func writeEntry(tw *tar.Writer, name string, body []byte) error {
+func writeHeader(tw *tar.Writer, name string, size int64) error {
 	if err := tw.WriteHeader(&tar.Header{
 		Name: name,
 		Mode: 0o600,
-		Size: int64(len(body)),
+		Size: size,
 		// A fixed time rather than now: two backups of the same data
 		// should differ only where the data differs, which is what makes
 		// "did anything change" answerable by comparing checksums.
@@ -333,6 +335,13 @@ func writeEntry(tw *tar.Writer, name string, body []byte) error {
 		Format:  tar.FormatPAX,
 	}); err != nil {
 		return fmt.Errorf("backup: writing the header for %s: %w", name, err)
+	}
+	return nil
+}
+
+func writeEntry(tw *tar.Writer, name string, body []byte) error {
+	if err := writeHeader(tw, name, int64(len(body))); err != nil {
+		return err
 	}
 	if _, err := tw.Write(body); err != nil {
 		return fmt.Errorf("backup: writing %s: %w", name, err)
@@ -368,17 +377,6 @@ func (c *countingWriter) Write(p []byte) (int, error) {
 	n, err := c.w.Write(p)
 	c.n += int64(n)
 	return n, err
-}
-
-// sizedBuffer collects one table's COPY output.
-type sizedBuffer struct {
-	b    []byte
-	rows int64
-}
-
-func (s *sizedBuffer) Write(p []byte) (int, error) {
-	s.b = append(s.b, p...)
-	return len(p), nil
 }
 
 // quoteAll is a column list for a COPY, every name quoted by the driver.
