@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/url"
 	"strconv"
-	"sync"
 	"time"
 )
 
@@ -224,64 +223,55 @@ type Technical struct {
 	List      AddressList
 }
 
-// FetchTechnical gets whichever of the three the caller asked for,
-// concurrently and under the caller's deadline.
-//
-// Concurrent for the same reason FetchSite is: these are three
-// independent reads and doing them in series would make the page's
-// latency their sum. Each carries its own error, so one endpoint being
-// unreachable costs its own section rather than the page.
+// FetchTechnical gets the developer mode's views without the rest of a
+// page, which is what an address list needs. FetchSite with nothing else
+// asked for, so there is one copy of the deadline and of the error rule.
 func (c *Client) FetchTechnical(ctx context.Context, site string, from, to time.Time,
 	req TechnicalRequest) Technical {
+	return c.FetchSite(ctx, site, from, to, SiteRequest{Technical: req}).Technical
+}
 
+// unavailable is the answer of a panel with no API behind it. Only what
+// was asked for is reported, matching FetchSite: a view nobody wanted is
+// not a failure, and saying it failed would put a warning on a page that
+// is fine.
+func (req TechnicalRequest) unavailable() Technical {
 	var out Technical
-	if !c.Configured() {
-		// Only what was asked for is reported unavailable, matching
-		// FetchSite: a view nobody wanted is not a failure, and saying it
-		// failed would put a warning on a page that is fine.
-		if req.Scores {
-			out.Scores.Err = ErrUnavailable
-		}
-		if req.Crossover {
-			out.Crossover.Err = ErrUnavailable
-		}
-		if req.List != "" {
-			out.List.Err = ErrUnavailable
-		}
-		return out
-	}
-
-	// One deadline for the whole page, as FetchSite does. Three
-	// concurrent reads that each waited their own PageTimeout could make
-	// a page take three times as long as the number that was chosen to
-	// bound it.
-	ctx, cancel := context.WithTimeout(ctx, PageTimeout)
-	defer cancel()
-
-	var wg sync.WaitGroup
 	if req.Scores {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			out.Scores = c.scoreDistribution(ctx, site, from, to)
-		}()
+		out.Scores.Err = ErrUnavailable
 	}
 	if req.Crossover {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			out.Crossover = c.crossover(ctx, site, from, to)
-		}()
+		out.Crossover.Err = ErrUnavailable
 	}
 	if req.List != "" {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			out.List = c.addressList(ctx, site, req, from, to)
-		}()
+		out.List.Err = ErrUnavailable
 	}
-	wg.Wait()
 	return out
+}
+
+// technicalCalls is one call per view the request names. Each view
+// carries its own error, so one endpoint being unreachable costs its own
+// section rather than the page.
+func (c *Client) technicalCalls(out *Technical, site string, from, to time.Time,
+	req TechnicalRequest) []func(context.Context) {
+
+	var calls []func(context.Context)
+	if req.Scores {
+		calls = append(calls, func(ctx context.Context) {
+			out.Scores = c.scoreDistribution(ctx, site, from, to)
+		})
+	}
+	if req.Crossover {
+		calls = append(calls, func(ctx context.Context) {
+			out.Crossover = c.crossover(ctx, site, from, to)
+		})
+	}
+	if req.List != "" {
+		calls = append(calls, func(ctx context.Context) {
+			out.List = c.addressList(ctx, site, req, from, to)
+		})
+	}
+	return calls
 }
 
 func (c *Client) scoreDistribution(ctx context.Context, site string, from, to time.Time) ScoreDistribution {

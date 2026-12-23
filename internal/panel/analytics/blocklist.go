@@ -50,8 +50,6 @@ func (c *Client) BlocklistPreview(ctx context.Context, countries []string, asns 
 	if !c.Configured() {
 		return BlocklistPreview{}, ErrUnavailable
 	}
-	ctx, cancel := context.WithTimeout(ctx, PageTimeout)
-	defer cancel()
 	q := url.Values{}
 	for _, c := range countries {
 		q.Add("country", c)
@@ -59,8 +57,13 @@ func (c *Client) BlocklistPreview(ctx context.Context, countries []string, asns 
 	for _, a := range asns {
 		q.Add("asn", strconv.Itoa(a))
 	}
-	var out BlocklistPreview
+	var (
+		out BlocklistPreview
+		err error
+	)
 	now := time.Now()
-	err := c.get(ctx, "/api/v1/blocklist/preview", now.Add(-24*time.Hour), now, q, &out)
+	c.round(ctx, func(ctx context.Context) {
+		err = c.get(ctx, "/api/v1/blocklist/preview", now.Add(-24*time.Hour), now, q, &out)
+	})
 	return out, err
 }

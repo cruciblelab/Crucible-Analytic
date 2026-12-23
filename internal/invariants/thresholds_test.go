@@ -117,6 +117,9 @@ var timingVerdicts = map[string]string{
 		"a shutdown that never finishes, an unbounded gap",
 	"internal/panel/analytics/client_test.go": "relative: one against 2*delay from " +
 		"the same run, one against the client's own configured RequestTimeout",
+	"internal/panel/analytics/round_test.go": "synctest's clock, not the machine's: it " +
+		"moves only while every goroutine waits, so RequestTimeout and PageTimeout pass " +
+		"at once and the comparisons with them are exact on any machine",
 	"internal/panel/rangefetches_integration_test.go": "twenty-nine days, against a " +
 		"row the test inserted with a chosen timestamp - the age of a fixture",
 	"internal/restartreq/restartreq_test.go": "a floor only, and the test's own: the " +

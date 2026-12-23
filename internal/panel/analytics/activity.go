@@ -47,11 +47,14 @@ func (c *Client) BeaconActivity(ctx context.Context, site string) (BeaconActivit
 	if !c.Configured() {
 		return BeaconActivity{}, ErrUnavailable
 	}
-	ctx, cancel := context.WithTimeout(ctx, PageTimeout)
-	defer cancel()
-	var out BeaconActivity
+	var (
+		out BeaconActivity
+		err error
+	)
 	now := time.Now()
-	err := c.get(ctx, "/api/v1/sites/"+url.PathEscape(site)+"/beacon/activity",
-		now.Add(-time.Hour), now, nil, &out)
+	c.round(ctx, func(ctx context.Context) {
+		err = c.get(ctx, "/api/v1/sites/"+url.PathEscape(site)+"/beacon/activity",
+			now.Add(-time.Hour), now, nil, &out)
+	})
 	return out, err
 }

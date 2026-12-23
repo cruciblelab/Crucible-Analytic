@@ -175,6 +175,9 @@ type SiteRequest struct {
 	// that draws no chart avoids paying for one.
 	SeriesDays int
 	Breakdowns []BreakdownRequest
+	// Technical asks for the developer mode's views, in the same round as
+	// the rest of the page and after it.
+	Technical TechnicalRequest
 }
 
 // Site is everything one panel page needs from the API.
@@ -190,6 +193,8 @@ type Site struct {
 	// be drawn is a missing picture, and the numbers it decorates are
 	// still on the page.
 	Series Series
+	// Technical is what SiteRequest.Technical asked for.
+	Technical Technical
 }
 
 // breakdownSpec is what fetching one kind requires.
@@ -402,8 +407,8 @@ func decodeEvents(raw json.RawMessage) ([]Row, error) {
 	return out, nil
 }
 
-// FetchSite reads both summaries and every requested breakdown, all
-// concurrently and all under one deadline.
+// FetchSite reads everything one page asked for in one round of calls:
+// the cards first, and all of it under one deadline.
 //
 // One call rather than a summary call followed by a breakdown call: a
 // page that made two rounds would be bounded by twice PageTimeout while
@@ -430,52 +435,44 @@ func (c *Client) FetchSite(ctx context.Context, site string, from, to time.Time,
 		if want.SeriesDays > 0 {
 			out.Series.Err = ErrUnavailable
 		}
+		out.Technical = want.Technical.unavailable()
 		return out
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, PageTimeout)
-	defer cancel()
-
+	// In the order the page would rather have them: the cards, their
+	// chart, the sections from the top down, and the developer's views.
+	// Every call writes a field of its own, and nobody reads one until
+	// round returns; the map is the exception and has the mutex.
 	var (
-		wg sync.WaitGroup
-		mu sync.Mutex
+		calls []func(context.Context)
+		mu    sync.Mutex
 	)
 	if want.Traffic {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		calls = append(calls, func(ctx context.Context) {
 			out.Traffic, out.TrafficErr = c.summary(ctx, site, from, to)
-		}()
+		})
 	}
 	if want.Beacon {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		calls = append(calls, func(ctx context.Context) {
 			out.Beacon, out.BeaconErr = c.beaconSummary(ctx, site, from, to)
-		}()
+		})
 	}
 	if want.SeriesDays > 0 {
 		interval, step := Interval(want.SeriesDays)
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		calls = append(calls, func(ctx context.Context) {
 			out.Series = c.series(ctx, site, from, to, interval, step)
-		}()
+		})
 	}
 	for _, req := range want.Breakdowns {
-		wg.Add(1)
-		go func(req BreakdownRequest) {
-			defer wg.Done()
+		calls = append(calls, func(ctx context.Context) {
 			b := c.breakdown(ctx, site, req, from, to)
-			// The map is the only shared write; the two summaries above
-			// touch distinct fields of a struct nobody else reads until
-			// Wait returns.
 			mu.Lock()
 			out.Breakdowns[req.Kind] = b
 			mu.Unlock()
-		}(req)
+		})
 	}
-	wg.Wait()
+	calls = append(calls, c.technicalCalls(&out.Technical, site, from, to, want.Technical)...)
+	c.round(ctx, calls...)
 	return out
 }
 

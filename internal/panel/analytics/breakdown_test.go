@@ -390,12 +390,13 @@ func TestAnUnknownKindIsNotATransportFailure(t *testing.T) {
 // PageTimeout while reading, in the code, as though it were one.
 //
 // Measured rather than asserted structurally: the handler blocks until
-// every call has arrived, so the test can only pass if they overlap.
+// as many calls have arrived as the page makes at once, so the test can
+// only pass if they overlap. Not until all of them have: a page asks for
+// no more at a time than the API can work on (see round).
 func TestAPageIsOneRoundOfCalls(t *testing.T) {
-	// Derived, not typed: this was 8 while the registry held six
-	// breakdowns and two summaries, and adding D3's three turned the
-	// number into a deadlock waiting for a caller that never came.
-	calls := len(breakdowns) + 2
+	// Derived, not typed: the number of processors decides one and the
+	// registry the other.
+	calls := min(callsAtOnce(), len(breakdowns)+2)
 	var (
 		mu      sync.Mutex
 		arrived int

@@ -121,31 +121,36 @@ func buildSketchDB() {
 	}
 
 	dsn := swapSketchDatabase(super, sketchDBName)
-	if err := installSketchDB(ctx, dsn); err != nil {
+	if err := installLikeADeployment(ctx, dsn, sketchDBName, true); err != nil {
 		sketchWhyNo = fmt.Sprintf("building %s: %v", sketchDBName, err)
 		return
 	}
 	sketchDSN = dsn
 }
 
-// installSketchDB does what release/install.sh does, in the same order.
-func installSketchDB(ctx context.Context, dsn string) error {
+// installLikeADeployment does what release/install.sh does, in the same
+// order, in the database dsn points at. toolkit is off for a suite that
+// has nothing to ask of the sketches, so it also runs where the
+// extension does not exist.
+func installLikeADeployment(ctx context.Context, dsn, name string, toolkit bool) error {
 	pool, err := pgxpool.New(ctx, dsn)
 	if err != nil {
 		return err
 	}
 	defer pool.Close()
 
-	for _, sql := range []string{
-		`CREATE EXTENSION IF NOT EXISTS timescaledb`,
+	extensions := []string{`CREATE EXTENSION IF NOT EXISTS timescaledb`}
+	if toolkit {
 		// Before the schema files, which is the order install.sh uses -
 		// and the order that matters: the sketch tables are created
 		// only where this type already exists.
-		`CREATE EXTENSION IF NOT EXISTS timescaledb_toolkit`,
-		`GRANT CONNECT ON DATABASE ` + sketchDBName + ` TO ` + strings.Join(sketchRoles, ", "),
-		`GRANT USAGE ON SCHEMA public TO ` + strings.Join(sketchRoles, ", "),
+		extensions = append(extensions, `CREATE EXTENSION IF NOT EXISTS timescaledb_toolkit`)
+	}
+	for _, sql := range append(extensions,
+		`GRANT CONNECT ON DATABASE `+name+` TO `+strings.Join(sketchRoles, ", "),
+		`GRANT USAGE ON SCHEMA public TO `+strings.Join(sketchRoles, ", "),
 		`GRANT CREATE ON SCHEMA public TO schema_admin`,
-	} {
+	) {
 		if _, err := pool.Exec(ctx, sql); err != nil {
 			return fmt.Errorf("%s: %w", sql, err)
 		}

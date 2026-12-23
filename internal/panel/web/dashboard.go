@@ -442,6 +442,12 @@ func (s *Server) dashboardData(ctx context.Context, lang *ui.Language,
 	if req.Beacon && slices.ContainsFunc(shown.Cards, chartPlots) {
 		req.SeriesDays = days
 	}
+	// The histogram and the coverage summary, asked for with the rest of
+	// the page: in a round of their own they started when everything else
+	// had finished and brought a second budget with them.
+	if technical {
+		req.Technical = analytics.TechnicalRequest{Scores: true, Crossover: true}
+	}
 	site := s.Analytics.FetchSite(ctx, siteID, from, to, req)
 	board := site.Dashboard
 
@@ -531,16 +537,9 @@ func (s *Server) dashboardData(ctx context.Context, lang *ui.Language,
 		}
 	}
 
-	// The histogram and the coverage summary. Fetched separately from the
-	// breakdowns rather than folded into FetchSite: they are not
-	// breakdown-shaped, and a request type that carried both would have
-	// one field set for nine callers and three for one.
 	if technical {
-		tech := s.Analytics.FetchTechnical(ctx, siteID, from, to, analytics.TechnicalRequest{
-			Scores: true, Crossover: true,
-		})
 		data.Technical = true
-		data.Scores, data.Crossover = s.technicalSections(lang, f, siteID, tech, board, presence, days)
+		data.Scores, data.Crossover = s.technicalSections(lang, f, siteID, site.Technical, board, presence, days)
 	}
 	if shown.Empty() {
 		// Somebody turned everything off. Said in a sentence rather than

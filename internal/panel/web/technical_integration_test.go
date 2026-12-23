@@ -8,9 +8,12 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -130,6 +133,57 @@ func TestTheCollectorsBreakdownsDrawRealRows(t *testing.T) {
 		if !strings.Contains(body, shown(want)) {
 			t.Errorf("the page does not show %q, which the seeded rows contain", want)
 		}
+	}
+}
+
+// The histogram and the coverage summary are asked for with the rest of
+// the page, not after it.
+//
+// After it, they had a budget of their own: a developer whose page took
+// its whole eight seconds waited for a second round on top. The stub
+// holds the collector's summary back until both views have been asked
+// for, and for two seconds at most: a page that asks for them afterwards
+// cannot have done so by then, because it is still waiting for this.
+func TestTheDeveloperViewsAreAskedForWithThePage(t *testing.T) {
+	srv, store := setupTestServer(t)
+	var (
+		mu       sync.Mutex
+		views    = map[string]bool{}
+		both     = make(chan struct{})
+		together atomic.Bool
+	)
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path := strings.TrimPrefix(r.URL.Path, "/api/v1/sites/"+technicalSite+"/")
+		switch path {
+		case "score-distribution", "crossover/summary":
+			mu.Lock()
+			views[path] = true
+			if len(views) == 2 {
+				close(both)
+			}
+			mu.Unlock()
+		case "summary":
+			select {
+			case <-both:
+				together.Store(true)
+			case <-time.After(2 * time.Second):
+			}
+		}
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	t.Cleanup(api.Close)
+	client, err := analytics.New(api.URL, "jeton")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.Analytics = client
+
+	browser, base := developerOwner(t, srv, store, technicalSite, "d3-tek-tur")
+	if status, _ := get(t, browser, base+sitePath(technicalSite)); status != http.StatusOK {
+		t.Fatalf("the dashboard answered %d", status)
+	}
+	if !together.Load() {
+		t.Error("the developer's views were asked for only after the rest of the page had finished")
 	}
 }
 

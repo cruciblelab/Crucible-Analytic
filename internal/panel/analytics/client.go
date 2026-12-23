@@ -44,7 +44,6 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -55,11 +54,12 @@ import (
 // a browser gives up - so the deadline here is short enough that a
 // stuck API becomes a visible message rather than a blank tab.
 const (
-	// RequestTimeout bounds one call.
+	// RequestTimeout is how long the API may say nothing before it is
+	// taken to be down. It is not a limit on one call: a call that is
+	// waiting its turn behind others that are being answered is not a
+	// sign of anything - see round.
 	RequestTimeout = 5 * time.Second
 	// PageTimeout bounds a whole dashboard, however many calls it makes.
-	// Not a multiple of RequestTimeout: the calls run concurrently, so a
-	// page should not take longer than one slow call.
 	PageTimeout = 8 * time.Second
 	// maxResponseBytes caps what will be read from the API.
 	//
@@ -124,7 +124,9 @@ func New(base, token string) (*Client, error) {
 	return &Client{
 		base:  u,
 		token: strings.TrimSpace(token),
-		http:  &http.Client{Timeout: RequestTimeout},
+		// No timeout of its own: every call is made inside a round, and
+		// the round has one.
+		http: &http.Client{},
 	}, nil
 }
 
@@ -233,11 +235,8 @@ func (c *Client) KnownSites(ctx context.Context, wantTraffic, wantBeacon bool) (
 	if !c.Configured() {
 		return nil, nil, ErrUnavailable
 	}
-	ctx, cancel := context.WithTimeout(ctx, PageTimeout)
-	defer cancel()
-
 	var (
-		wg               sync.WaitGroup
+		calls            []func(context.Context)
 		trafficErr, bErr error
 	)
 	// Only the lists somebody is going to read. A page whose collector
@@ -246,20 +245,16 @@ func (c *Client) KnownSites(ctx context.Context, wantTraffic, wantBeacon bool) (
 	// question nothing asks - the same waste the visible-set setting
 	// exists to remove one level up.
 	if wantTraffic {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		calls = append(calls, func(ctx context.Context) {
 			traffic, trafficErr = c.siteList(ctx, "/api/v1/sites")
-		}()
+		})
 	}
 	if wantBeacon {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		calls = append(calls, func(ctx context.Context) {
 			beacon, bErr = c.siteList(ctx, "/api/v1/beacon/sites")
-		}()
+		})
 	}
-	wg.Wait()
+	c.round(ctx, calls...)
 
 	// Either failing means the question cannot be answered, and
 	// answering it wrongly is worse than not answering: the page would
@@ -354,9 +349,15 @@ func (c *Client) get(ctx context.Context, path string, from, to time.Time,
 		// concerned: nothing fetched the numbers. The underlying error
 		// is wrapped for the log, not for the page - it names hosts and
 		// ports, which is operator detail rather than customer detail.
+		// When the round gave up, why it did is the part worth logging;
+		// "context canceled" is not.
+		if cause := context.Cause(ctx); cause != nil {
+			err = cause
+		}
 		return fmt.Errorf("%w: %v", ErrUnavailable, err)
 	}
 	defer resp.Body.Close()
+	markAnswered(ctx)
 
 	switch {
 	case resp.StatusCode == http.StatusOK:

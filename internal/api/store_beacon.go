@@ -725,28 +725,66 @@ func (s *Store) BeaconCountries(ctx context.Context, siteID string, p beaconPara
 	// beacon's own geo lookup on, every probe was waste; with it off -
 	// the recommended deployment, where this join is the normal path -
 	// the set is unchanged and this costs nothing.
+	//
+	// # Why the compressed chunks are read the other way
+	//
+	// A compressed chunk has no (ip, time DESC) index, so a probe into it
+	// unpacks the chunk - once per address. Measured on a month of 3,6
+	// million rows whose first three weeks were compressed: the probes had
+	// not finished after 55 seconds, and the breakdown never drew. So the
+	// chunks that still have the index are probed, and the addresses they
+	// did not answer are looked up in one pass over the older ones: 0,75 s
+	// for the same rows and the same answer.
+	//
+	// $10 is where the compressed part ends. It decides how a row is read
+	// and never whether it is, so the answer does not depend on it: the
+	// probe takes everything from $10 on, the pass everything before, and
+	// what the probe found is always the more recent of the two. Where
+	// nothing is compressed it is the epoch and every address is probed.
 	const geoCTE = `,
 		beacon_ips AS (
 		    SELECT DISTINCT ip FROM filtered WHERE ip IS NOT NULL AND country = ''
 		),
-		geo AS (
+		probed AS MATERIALIZED (
 		    SELECT b.ip, g.country
 		    FROM beacon_ips b
 		    LEFT JOIN LATERAL (
 		        SELECT t.country
 		        FROM traffic_snapshots t
 		        WHERE t.ip = b.ip AND t.site_id = $1
-		          AND t.time >= $2 AND t.time < $3 AND t.country <> ''
+		          AND t.time >= greatest($2, $10) AND t.time < $3 AND t.country <> ''
 		        ORDER BY t.time DESC
 		        LIMIT 1
 		    ) g ON true
 		),
+		older AS (
+		    SELECT DISTINCT ON (ip) ip, country
+		    FROM (
+		        SELECT t.ip, t.country, max(t.time) AS last_seen
+		        FROM traffic_snapshots t
+		        WHERE t.site_id = $1
+		          AND t.time >= $2 AND t.time < least($3, $10) AND t.country <> ''
+		          AND t.ip IN (SELECT ip FROM probed WHERE country IS NULL)
+		        GROUP BY t.ip, t.country
+		    ) seen
+		    ORDER BY ip, last_seen DESC
+		),
 		resolved AS (
-		    SELECT COALESCE(NULLIF(f.country, ''), g.country, '') AS country,
+		    SELECT COALESCE(NULLIF(f.country, ''), p.country, o.country, '') AS country,
 		           f.event_type, f.visitor_id
 		    FROM filtered f
-		    LEFT JOIN geo g ON g.ip = f.ip
+		    LEFT JOIN probed p ON p.ip = f.ip
+		    LEFT JOIN older o ON o.ip = f.ip
 		)`
+
+	var compressedUntil time.Time
+	if err := s.pool.QueryRow(ctx, `
+		SELECT COALESCE(max(range_end), 'epoch')
+		FROM timescaledb_information.chunks
+		WHERE hypertable_schema = 'public' AND hypertable_name = 'traffic_snapshots'
+		  AND is_compressed`).Scan(&compressedUntil); err != nil {
+		return nil, 0, fmt.Errorf("api: beacon countries: where compression ends: %w", err)
+	}
 
 	// One pass, for the reason beaconBreakdown gives - and it weighs more
 	// here, because the pass this used to run twice included the probe
@@ -760,7 +798,7 @@ func (s *Store) BeaconCountries(ctx context.Context, siteID string, p beaconPara
 		GROUP BY country
 		ORDER BY pageviews DESC, visitors DESC, country
 		LIMIT $8 OFFSET $9`,
-		beaconArgs(siteID, p, p.limit, p.offset)...,
+		beaconArgs(siteID, p, p.limit, p.offset, compressedUntil)...,
 	)
 	if err != nil {
 		return nil, 0, fmt.Errorf("api: beacon countries: %w", err)
