@@ -174,7 +174,7 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 		dialTimeout = 10 * time.Second
 	}
 	backendURL := &url.URL{Scheme: "http", Host: s.BackendAddr}
-	reverseProxy := httputil.NewSingleHostReverseProxy(backendURL)
+	reverseProxy := &httputil.ReverseProxy{Rewrite: func(pr *httputil.ProxyRequest) { s.rewrite(pr, backendURL) }}
 	reverseProxy.Transport = &http.Transport{
 		DialContext: (&net.Dialer{Timeout: dialTimeout}).DialContext,
 		// The zero-value/default Transport caps at 2 idle connections per
@@ -342,25 +342,61 @@ func (s *Server) recordingHandler(next http.Handler) http.Handler {
 			return
 		}
 
-		// Whatever the visitor sent under the verdict's name goes, on
-		// every request and before anything is written: a header the
-		// collector forwards under that name is one it wrote.
-		r.Header.Del(verdict.Header)
-
-		now := time.Now()
 		if decision == limiter.DecisionProceed && haveIP {
-			s.Store.RecordRequest(remoteIP, sc.fingerprint(), now)
-		}
-		// POST only: the beacon's one ingest route is a POST, and every
-		// other request reaches the site's own application, which has no
-		// use for it. A degraded request is signed like any other: what
-		// is signed does not depend on the store it skipped.
-		if haveIP && r.Method == http.MethodPost && s.VerdictKey != nil && s.IdentityScore != nil {
-			score := s.IdentityScore(remoteIP, sc.fingerprint())
-			r.Header.Set(verdict.Header, verdict.Sign(s.VerdictKey, score, now, remoteIP))
+			s.Store.RecordRequest(remoteIP, sc.fingerprint(), time.Now())
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// rewrite points a request at the backend and writes onto it what this
+// proxy concluded about it.
+//
+// Here and not in recordingHandler, because a visitor can name any header
+// in Connection and ReverseProxy then removes it. By the time Rewrite
+// runs that has happened, so what is set here arrives; set earlier, the
+// verdict of a bot that asked for its removal never did.
+func (s *Server) rewrite(pr *httputil.ProxyRequest, backend *url.URL) {
+	pr.SetURL(backend)
+	// The two things about the request this proxy has no opinion on. The
+	// site decides by the Host the visitor asked for, and ReverseProxy
+	// hands Rewrite a query with everything it cannot parse taken out -
+	// ";" separators, a stray "%" - which some sites do read.
+	pr.Out.Host = pr.In.Host
+	pr.Out.URL.RawQuery = pr.In.URL.RawQuery
+
+	// The scheme, the host and the address as this proxy saw them; a
+	// site behind it has no other way to know the visitor came over HTTPS.
+	// ReverseProxy has already dropped what the visitor sent under these
+	// names. X-Forwarded-For alone is a chain and keeps what came in, with
+	// the peer after it: a proxy in front of this one writes the visitor
+	// there, and clientip.Resolver believes it from the right-hand end.
+	pr.Out.Header["X-Forwarded-For"] = pr.In.Header["X-Forwarded-For"]
+	pr.SetXForwarded()
+	pr.Out.Header.Del("X-Real-IP")
+
+	// Whatever the visitor sent under the verdict's name goes, on every
+	// request: a header the collector forwards under that name is one it
+	// wrote.
+	pr.Out.Header.Del(verdict.Header)
+
+	sc, _ := pr.In.Context().Value(connStateKey{}).(*snoopConn)
+	if sc == nil {
+		return
+	}
+	remoteIP, ok := ipFromAddr(sc.RemoteAddr())
+	if !ok {
+		return
+	}
+	pr.Out.Header.Set("X-Real-IP", remoteIP.String())
+	// POST only: the beacon's one ingest route is a POST, and every other
+	// request reaches the site's own application, which has no use for
+	// it. A degraded request is signed like any other: what is signed does
+	// not depend on the store it skipped.
+	if pr.In.Method == http.MethodPost && s.VerdictKey != nil && s.IdentityScore != nil {
+		score := s.IdentityScore(remoteIP, sc.fingerprint())
+		pr.Out.Header.Set(verdict.Header, verdict.Sign(s.VerdictKey, score, time.Now(), remoteIP))
+	}
 }
 
 // admit consults Limiter, treating a nil Limiter (tests, or a config with

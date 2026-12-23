@@ -1228,6 +1228,27 @@ kendi IP'sini uydurabilir.
 Bu ayar artık **panelden de değiştirilebilir** (A5.1) — dosya yalnız
 geri düşüş katmanı.
 
+### Tam vekil kipinde sitenin aldığı başlıklar
+
+Collector `mode = "full"` iken TLS'i kendisi bitirir ve sitenin web
+sunucusuna düz HTTP ile bağlanır. Sunucu ziyaretçinin nasıl geldiğini şu
+başlıklardan öğrenir:
+
+| Başlık | Değer |
+|---|---|
+| `X-Forwarded-Proto` | `https` |
+| `X-Forwarded-Host` | Ziyaretçinin istediği alan adı. `Host` da aynen iletilir |
+| `X-Real-IP` | Collector'a bağlanan adres |
+| `X-Forwarded-For` | Gelen değer, sonuna collector'a bağlanan adres eklenmiş hâlde |
+
+İlk üçünü ve `Forwarded`'ı ziyaretçi yazamaz: gönderdiği değer silinir.
+HTTPS'e zorlayan bir uygulama (WordPress, Laravel, Django...)
+`X-Forwarded-Proto`'ya güvenecek şekilde ayarlanmalı, yoksa her sayfayı
+kendisine yönlendirir.
+
+Collector'ın önünde bir CDN varsa `X-Real-IP` CDN'in adresidir;
+ziyaretçinin adresi `X-Forwarded-For` zincirindedir.
+
 ### Collector'ın kararı beacon'a nasıl ulaşır (W2)
 
 Collector **tam vekil kipindeyse** (`mode = "full"`), sitenin web
