@@ -10,10 +10,8 @@
 // It is not the question the rest of this needs answered. "There is more
 // than two gigabytes free" does not say how much out of how much, on
 // which filesystem, or whether what gets written there survives a
-// container image update. And the health page has never shown a disk
-// number at all: its storage section reports four table sizes read out
-// of the database, and a table size does not say whether the next write
-// succeeds.
+// container image update. Nor do the table sizes the database reports: a
+// table size does not say whether the next write succeeds.
 //
 // So this package is the measurement, and preflight's check is one of
 // its callers rather than a second implementation. Two Statfs calls in

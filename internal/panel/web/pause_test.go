@@ -13,7 +13,7 @@ import (
 
 func pauseDefinition(t *testing.T) panel.Definition {
 	t.Helper()
-	def, ok := panel.Lookup(panel.KeyCollectionPausedUntil)
+	def, ok := panel.DefinitionFor(panel.KeyCollectionPausedUntil)
 	if !ok {
 		t.Fatal("the pause is not in the registry")
 	}

@@ -16,6 +16,7 @@ import (
 	"github.com/cruciblelab/crucible-analytic/internal/devgate"
 	"github.com/cruciblelab/crucible-analytic/internal/logging"
 	"github.com/cruciblelab/crucible-analytic/internal/privacy"
+	"github.com/cruciblelab/crucible-analytic/internal/settings"
 	"github.com/cruciblelab/crucible-analytic/internal/siteid"
 )
 
@@ -1059,19 +1060,19 @@ func limitDefinitions(service string, concurrent, perSecond, policy, queue Key) 
 		{
 			Key: concurrent, Scope: ScopeGlobal, Kind: KindInt,
 			Category: CatSinirlar,
-			Default:  0, Min: 0, Max: 100000,
+			Default:  0, Min: 0, Max: settings.MaxConcurrentLimit,
 			Label: service + " — eşzamanlı istek sınırı",
-			Help: "Aynı anda işlenen bağlantı/istek sayısının üst sınırı. 0 sınırsız " +
-				"demektir ve yapılandırma dosyasındaki değere düşer.",
+			Help: "Aynı anda işlenen bağlantı/istek sayısının üst sınırı. 0 ise " +
+				"yapılandırma dosyasındaki değer geçerlidir.",
 			Developer: true, Live: true,
 		},
 		{
 			Key: perSecond, Scope: ScopeGlobal, Kind: KindInt,
 			Category: CatSinirlar,
-			Default:  0, Min: 0, Max: 1000000,
+			Default:  0, Min: 0, Max: settings.MaxPerSecondLimit,
 			Label: service + " — saniyedeki istek sınırı",
-			Help: "Saniyede işlenen istek sayısının üst sınırı. 0 sınırsız demektir ve " +
-				"yapılandırma dosyasındaki değere düşer.",
+			Help: "Saniyede işlenen istek sayısının üst sınırı. 0 ise yapılandırma " +
+				"dosyasındaki değer geçerlidir.",
 			Developer: true, Live: true,
 		},
 		{
@@ -1089,10 +1090,10 @@ func limitDefinitions(service string, concurrent, perSecond, policy, queue Key) 
 		{
 			Key: queue, Scope: ScopeGlobal, Kind: KindInt,
 			Category: CatSinirlar,
-			Default:  0, Min: 0, Max: 10000,
+			Default:  0, Min: 0, Max: settings.MaxThrottleQueueLimit,
 			Label: service + " — kuyruk boyutu",
 			Help: "Yalnız throttle politikasında kullanılır. Kuyruk dolduğunda fazlası " +
-				"beklemeden reddedilir.",
+				"beklemeden reddedilir. 0 ise yapılandırma dosyasındaki değer geçerlidir.",
 			Developer: true, Live: true,
 		},
 	}
@@ -1120,10 +1121,6 @@ func init() {
 			registry[def.Key] = def
 		}
 	}
-}
-func Lookup(key Key) (Definition, bool) {
-	def, ok := registry[key]
-	return def, ok
 }
 
 // DefinitionFor looks up one setting.

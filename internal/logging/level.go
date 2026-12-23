@@ -80,17 +80,3 @@ func (c *Controls) Apply(configured slog.Level, verboseUntil string, now time.Ti
 	c.level.Set(effective)
 	return effective
 }
-
-// VerboseActive reports whether a temporary raise is currently in force,
-// so the panel can show "ayrıntılı kayıt açık, 14 dakika sonra kapanır"
-// rather than leaving the customer to work it out.
-func VerboseActive(verboseUntil string, now time.Time) (bool, time.Duration) {
-	if verboseUntil == "" {
-		return false, 0
-	}
-	until, err := time.Parse(time.RFC3339, verboseUntil)
-	if err != nil || !now.Before(until) {
-		return false, 0
-	}
-	return true, until.Sub(now)
-}

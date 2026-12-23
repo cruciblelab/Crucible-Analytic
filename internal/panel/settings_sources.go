@@ -20,9 +20,9 @@ import (
 // complete, and each cost more to find than it would have cost to
 // derive.
 //
-// So a source is added in one place. The mutation that proves it is in
-// TestASourceAddedToTheLibraryReachesThePanel: add an entry, and the
-// panel offers it without another line changing.
+// So a source is added in one place: add an entry, and the panel offers
+// it without another line changing. TestThePanelOffersEverySourceTheLibraryHas
+// holds the two together.
 //
 // # Why the panel may import this
 //

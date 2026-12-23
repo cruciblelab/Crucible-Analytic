@@ -280,22 +280,16 @@ func (r *Renderer) Render(w http.ResponseWriter, req *http.Request, status int, 
 // that sentence is written for the person reading it rather than
 // derived from the code.
 func (r *Renderer) Error(w http.ResponseWriter, req *http.Request, status int) {
-	r.errorWith(w, req, status, "", nil)
+	r.errorWith(w, req, status, nil)
 }
 
 // ErrorIn is Error in a specific language, for handlers that have
 // already resolved one.
 func (r *Renderer) ErrorIn(w http.ResponseWriter, req *http.Request, status int, lang *Language) {
-	r.errorWith(w, req, status, "", lang)
+	r.errorWith(w, req, status, lang)
 }
 
-// ErrorRef is Error with a reference the reader can quote and the
-// operator can grep for.
-func (r *Renderer) ErrorRef(w http.ResponseWriter, req *http.Request, status int, reference string) {
-	r.errorWith(w, req, status, reference, nil)
-}
-
-func (r *Renderer) errorWith(w http.ResponseWriter, req *http.Request, status int, reference string, lang *Language) {
+func (r *Renderer) errorWith(w http.ResponseWriter, req *http.Request, status int, lang *Language) {
 	if status < 400 || status > 599 {
 		status = http.StatusInternalServerError
 	}
@@ -318,8 +312,6 @@ func (r *Renderer) errorWith(w http.ResponseWriter, req *http.Request, status in
 		Data: errorPage{
 			Status:    status,
 			Body:      lang.T(bodyKey),
-			At:        time.Now(),
-			Reference: reference,
 			BackURL:   "/",
 			BackLabel: lang.T("hata.panele_don"),
 		},
@@ -423,11 +415,4 @@ func (r *Renderer) writeFallback(w http.ResponseWriter, lang *Language, status i
 	h.Set("Content-Length", strconv.Itoa(len(body)))
 	w.WriteHeader(status)
 	_, _ = w.Write(body)
-}
-
-// NotFound is an http.Handler for routes nothing claims.
-func (r *Renderer) NotFound() http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		r.Error(w, req, http.StatusNotFound)
-	})
 }

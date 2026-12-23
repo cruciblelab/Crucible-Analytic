@@ -35,7 +35,7 @@ func TestPreflightDoesNotImportThePanel(t *testing.T) {
 		t.Fatalf("reading this package: %v", err)
 	}
 
-	// Imports only, not TestGoFiles: the demo test may reasonably reach
+	// The package's own imports, not its tests': the demo test may reasonably reach
 	// for the panel's real key list to show real output, and a test
 	// dependency does not travel into anyone's binary.
 	for _, imported := range pkg.Imports {

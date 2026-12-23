@@ -309,7 +309,7 @@ func TestRegistry_OnlyLegallyWeightedSettingsAreWithheld(t *testing.T) {
 	}
 
 	for key := range weighted {
-		def, ok := Lookup(key)
+		def, ok := DefinitionFor(key)
 		if !ok {
 			t.Errorf("%s is listed as legally weighted but is not in the registry", key)
 			continue
@@ -326,7 +326,7 @@ func TestRegistry_OnlyLegallyWeightedSettingsAreWithheld(t *testing.T) {
 // visitor count.
 func TestRegistry_GuardedSettingsLiveInDeveloperMode(t *testing.T) {
 	for _, key := range GuardedKeys() {
-		def, _ := Lookup(key)
+		def, _ := DefinitionFor(key)
 		if !def.Developer {
 			t.Errorf("%s is guarded but not in developer mode; it would sit on the ordinary "+
 				"settings page with a lock and no context", key)

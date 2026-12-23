@@ -74,7 +74,7 @@ type goroutine struct {
 	// itself.
 	recovers bool
 	// calls are the same-package functions its body calls, for the one
-	// hop the rule allows - see TestEveryGoroutine below.
+	// hop the rule allows - see TestEveryGoroutineInAnAcceptLoopPackageRecovers.
 	calls []string
 	// exemption is the reason written beside a goroutine that
 	// deliberately has no recover.

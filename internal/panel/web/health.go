@@ -852,7 +852,7 @@ func (s *Server) healthAPI(ctx context.Context) healthAPI {
 
 // profileLabel turns a reported profile id into the name a person reads.
 //
-// An empty id stays empty: three of the four services have no profile,
+// An empty id stays empty: only the collector and the beacon have one,
 // and a placeholder would look like one they had.
 func profileLabel(id string) string {
 	if id == "" {

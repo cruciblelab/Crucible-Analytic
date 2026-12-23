@@ -34,8 +34,9 @@ import (
 //
 // So: this is the only place either message key is written. A page that
 // wants to tell a reader "could not be read" cannot do it without
-// telling the log why, and TestEveryUnreadableMessageIsLogged holds that
-// by reading the source rather than by trusting this comment.
+// telling the log why, and
+// TestEveryUnreadableMessageComesFromTheOnePlaceThatLogsIt holds that by
+// reading the source rather than by trusting this comment.
 //
 // # Why Warn and not Error
 //

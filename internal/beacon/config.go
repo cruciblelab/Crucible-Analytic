@@ -593,12 +593,12 @@ func (c LimitsConfig) LiveLimits(src *settings.Source) limiter.Config {
 		return cfg
 	}
 
-	cfg.MaxConcurrentConnections = src.Int(settings.KeyBeaconMaxConcurrent, "",
-		cfg.MaxConcurrentConnections, 0, 100000)
-	cfg.MaxRequestsPerSecond = src.Int(settings.KeyBeaconMaxPerSecond, "",
-		cfg.MaxRequestsPerSecond, 0, 1000000)
-	cfg.ThrottleQueueSize = src.Int(settings.KeyBeaconThrottleQueue, "",
-		cfg.ThrottleQueueSize, 0, 10000)
+	cfg.MaxConcurrentConnections = src.Limit(settings.KeyBeaconMaxConcurrent,
+		cfg.MaxConcurrentConnections, settings.MaxConcurrentLimit)
+	cfg.MaxRequestsPerSecond = src.Limit(settings.KeyBeaconMaxPerSecond,
+		cfg.MaxRequestsPerSecond, settings.MaxPerSecondLimit)
+	cfg.ThrottleQueueSize = src.Limit(settings.KeyBeaconThrottleQueue,
+		cfg.ThrottleQueueSize, settings.MaxThrottleQueueLimit)
 
 	// "" is a real stored value here and means "the file decides", which
 	// is why it is in the admissible set rather than being treated as

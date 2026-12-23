@@ -72,7 +72,7 @@ func setReleaseLock(t *testing.T, store *Store, gate *devgate.Gate, on bool) {
 // keeps serving, this one replaces the collector standing in front of
 // the customer's website.
 func TestTheLockIsOnBeforeAnybodyConfiguresAnything(t *testing.T) {
-	def, ok := Lookup(KeyReleaseUpdateLocked)
+	def, ok := DefinitionFor(KeyReleaseUpdateLocked)
 	if !ok {
 		t.Fatal("release.locked is not in the registry")
 	}
@@ -87,7 +87,7 @@ func TestTheLockIsOnBeforeAnybodyConfiguresAnything(t *testing.T) {
 			"developer's own button")
 	}
 
-	upgradeDef, ok := Lookup(KeyUpgradeLocked)
+	upgradeDef, ok := DefinitionFor(KeyUpgradeLocked)
 	if !ok {
 		t.Fatal("upgrade.locked is not in the registry")
 	}

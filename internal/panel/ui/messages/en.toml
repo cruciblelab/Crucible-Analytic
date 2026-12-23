@@ -1616,11 +1616,11 @@ yardim = "Tried in this order when the chosen set cannot be downloaded. Left emp
 
 [metin.ayar."collector.limits.max_concurrent"]
 ad = "Collector: concurrent request limit"
-yardim = "The most connections or requests handled at the same time. 0 sets no limit here, and the value in the configuration file applies."
+yardim = "The most connections or requests handled at the same time. At 0 the value in the configuration file applies."
 
 [metin.ayar."collector.limits.max_requests_per_second"]
 ad = "Collector: requests per second limit"
-yardim = "The most requests handled in a second. 0 sets no limit here, and the value in the configuration file applies."
+yardim = "The most requests handled in a second. At 0 the value in the configuration file applies."
 
 [metin.ayar."collector.limits.overload_policy"]
 ad = "Collector: when the limit is passed"
@@ -1628,15 +1628,15 @@ yardim = "fail_open: traffic keeps flowing and only the recording is skipped; it
 
 [metin.ayar."collector.limits.throttle_queue_size"]
 ad = "Collector: queue size"
-yardim = "Used only with the throttle policy. Once the queue is full, the excess is refused without waiting."
+yardim = "Used only with the throttle policy. Once the queue is full, the excess is refused without waiting. At 0 the value in the configuration file applies."
 
 [metin.ayar."beacon.limits.max_concurrent"]
 ad = "Beacon: concurrent request limit"
-yardim = "The most connections or requests handled at the same time. 0 sets no limit here, and the value in the configuration file applies."
+yardim = "The most connections or requests handled at the same time. At 0 the value in the configuration file applies."
 
 [metin.ayar."beacon.limits.max_requests_per_second"]
 ad = "Beacon: requests per second limit"
-yardim = "The most requests handled in a second. 0 sets no limit here, and the value in the configuration file applies."
+yardim = "The most requests handled in a second. At 0 the value in the configuration file applies."
 
 [metin.ayar."beacon.limits.overload_policy"]
 ad = "Beacon: when the limit is passed"
@@ -1644,4 +1644,4 @@ yardim = "fail_open: requests keep being answered and only the recording is skip
 
 [metin.ayar."beacon.limits.throttle_queue_size"]
 ad = "Beacon: queue size"
-yardim = "Used only with the throttle policy. Once the queue is full, the excess is refused without waiting."
+yardim = "Used only with the throttle policy. Once the queue is full, the excess is refused without waiting. At 0 the value in the configuration file applies."

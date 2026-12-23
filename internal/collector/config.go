@@ -3,10 +3,10 @@
 // that have no safe default (where to send traffic, where to persist it,
 // and - in full mode - the TLS certificate/key to terminate with).
 //
-// It is named for the service rather than for what it does. There are
-// five binaries here and every one of them has configuration; a package
-// called "config" claims a name that describes none of them and, read
-// from a call site, says nothing about whose settings it is holding.
+// It is named for the service rather than for what it does. Every binary
+// here has configuration of its own; a package called "config" claims a
+// name that describes none of them and, read from a call site, says
+// nothing about whose settings it is holding.
 // The beacon, the API and the panel each keep their own, next to the
 // code that reads them.
 package collector
@@ -135,12 +135,12 @@ func (c LimitsConfig) LiveLimits(src *settings.Source) limiter.Config {
 		return cfg
 	}
 
-	cfg.MaxConcurrentConnections = src.Int(settings.KeyCollectorMaxConcurrent, "",
-		cfg.MaxConcurrentConnections, 0, 100000)
-	cfg.MaxRequestsPerSecond = src.Int(settings.KeyCollectorMaxPerSecond, "",
-		cfg.MaxRequestsPerSecond, 0, 1000000)
-	cfg.ThrottleQueueSize = src.Int(settings.KeyCollectorThrottleQueue, "",
-		cfg.ThrottleQueueSize, 0, 10000)
+	cfg.MaxConcurrentConnections = src.Limit(settings.KeyCollectorMaxConcurrent,
+		cfg.MaxConcurrentConnections, settings.MaxConcurrentLimit)
+	cfg.MaxRequestsPerSecond = src.Limit(settings.KeyCollectorMaxPerSecond,
+		cfg.MaxRequestsPerSecond, settings.MaxPerSecondLimit)
+	cfg.ThrottleQueueSize = src.Limit(settings.KeyCollectorThrottleQueue,
+		cfg.ThrottleQueueSize, settings.MaxThrottleQueueLimit)
 
 	policy := src.String(settings.KeyCollectorOverloadPolicy, "", string(cfg.Policy),
 		[]string{"", string(limiter.PolicyFailOpen), string(limiter.PolicyFailClosed),

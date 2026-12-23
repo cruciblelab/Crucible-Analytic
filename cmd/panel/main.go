@@ -329,8 +329,8 @@ func main() {
 			ServiceURLs: cfg.ServiceURLs,
 			// Where the commands the wizard prints point (W4): this
 			// binary's own directory, and the directory of the file it
-			// was started with. install.sh puts the five binaries and the
-			// five config files side by side, so both are facts about the
+			// was started with. install.sh puts the binaries and the
+			// config files side by side, so both are facts about the
 			// installation rather than guesses about it.
 			BinDir:      executableDir(),
 			ConfigDir:   absDir(*configPath),
@@ -502,10 +502,9 @@ func guardedKeyNames() []string {
 // printOwnerLink mints an invitation and writes it to stdout.
 //
 // The shell counterpart of the wizard's handover step, and the only way
-// back in when a customer loses the link they were sent. There is no
-// email in this system yet, so a link that cannot be reissued from a
-// terminal would be a link whose loss means editing the database by
-// hand.
+// back in when a customer loses the link they were sent: mail is
+// optional, so a link that cannot be reissued from a terminal would be
+// a link whose loss means editing the database by hand.
 //
 // Stdout, once, like the developer link: only the hash is stored, so
 // this is printed here or it is gone.
@@ -622,7 +621,7 @@ func keepLogs(ctx context.Context, pool *pgxpool.Pool, controls *logging.Control
 
 // runHousekeeping sweeps the panel's own tables until the context ends.
 //
-// Hourly rather than daily: the pass is four bounded DELETEs against
+// Hourly rather than daily: the pass is a few bounded DELETEs against
 // indexed columns, and an hourly cadence means a long-running panel
 // never accumulates more than an hour of slack, while one restarted
 // nightly behaves identically.
@@ -650,7 +649,8 @@ func runHousekeeping(ctx context.Context, store *panel.Store, logger *slog.Logge
 				"login_attempts", report.LoginAttempts,
 				"dev_access", report.DevAccess,
 				"logs", report.Logs,
-				"operations", report.Operations)
+				"operations", report.Operations,
+				"range_refresh_requests", report.RangeRefreshRequests)
 		}
 	}
 

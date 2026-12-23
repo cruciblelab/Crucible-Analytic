@@ -297,6 +297,21 @@ func (s *Source) Int(key, site string, fallback, min, max int) int {
 	return n
 }
 
+// Limit returns one admission limit: the number stored in the panel, or
+// the configuration file's where there is none.
+//
+// A stored 0 is "there is none". The settings page draws 0 for a limit
+// nobody has set and says the file's value applies, while the limiter
+// reads 0 as no limit at all - so saving that page as it stood used to
+// take away the limit the file had put there. Whoever does want no limit
+// writes 0 in the file.
+func (s *Source) Limit(key string, fromFile, max int) int {
+	if n := s.Int(key, "", 0, 0, max); n > 0 {
+		return n
+	}
+	return fromFile
+}
+
 // String returns a string setting bounded to one of admissible, or
 // fallback. Passing a nil admissible set accepts any string up to a
 // sane length.
@@ -467,4 +482,14 @@ const (
 	KeyBlockedASNs       = "collector.blocked_asns"
 	KeyKnownBotASNs      = "collector.known_bot_asns"
 	KeyApplyASNToScoring = "collector.apply_asn_to_scoring"
+)
+
+// The highest admission limits that mean anything, for the panel that
+// stores them and the two services that apply them. One set, because a
+// service ignores a number above its own ceiling and keeps the file's:
+// a panel that allowed more would save a limit nobody applies.
+const (
+	MaxConcurrentLimit    = 100_000
+	MaxPerSecondLimit     = 1_000_000
+	MaxThrottleQueueLimit = 10_000
 )

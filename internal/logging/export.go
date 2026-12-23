@@ -99,7 +99,7 @@ var exportRules = map[string]ExportRule{
 	"panic": ExportKept, "path": ExportKept, "path_prefix": ExportKept,
 	"policy_from": ExportKept, "policy_to": ExportKept,
 	"pool_max_conns_default": ExportKept, "problems": ExportKept,
-	"profile": ExportKept, "rate_store_bounded": ExportKept, "reached": ExportKept,
+	"profile": ExportKept, "range_refresh_requests": ExportKept, "rate_store_bounded": ExportKept, "reached": ExportKept,
 	"rejected": ExportKept, "removed": ExportKept, "request": ExportKept,
 	"requested": ExportKept, "requests": ExportKept, "rolled_back": ExportKept, "rows": ExportKept,
 	"sealed": ExportKept, "service": ExportKept, "sets": ExportKept,

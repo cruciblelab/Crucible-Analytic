@@ -394,8 +394,6 @@ func TestMemberInviteStoresNoUsableToken(t *testing.T) {
 	}
 }
 
-// TestWithdrawingAnInvitationEndsIt, and TestAnExpiredInvitationIsRefused.
-//
 // Both directions of "not open", and both refused the same way: an
 // invitee learns that a link does not work, never which kind of not.
 func TestAnInvitationThatIsNoLongerOpenIsRefused(t *testing.T) {

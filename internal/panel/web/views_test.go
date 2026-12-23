@@ -183,16 +183,9 @@ func TestAClosedBlockIsNeverRequested(t *testing.T) {
 
 // TestEveryBreakdownAsksForTheSummaryItDividesBy.
 //
-// This replaces TestEveryBreakdownStillDividesByTheBeaconSummary, which
-// asserted that every breakdown was beacon-sourced so request() could
-// force the beacon summary on for all of them. It did its job: D3 added
-// the collector's three and this test is what said the shortcut had
-// expired.
-//
-// The invariant it leaves behind is stronger, not weaker. Rather than
-// "they are all the same", it now checks each breakdown individually
-// against the summary its shares are a percentage of - which is what the
-// old rule was a shorthand for.
+// Each breakdown individually, against the summary its shares are a
+// percentage of: the beacon's for most, the collector's for the three
+// that count connections.
 //
 // The failure it guards is quiet. A breakdown whose denominator summary
 // was never requested still draws every row and every count; only the

@@ -175,7 +175,7 @@ func (r *Resolver) recordFetch(ctx context.Context, rec fetchRecord) {
 // surface for a benefit measured in bytes.
 //
 // What the plan was actually protecting against is a sweep with no
-// caller, and that is guarded here too: TestTheSweepIsCalledByTheRefresh
+// caller, and that is guarded here too: TestRunReachesEveryPeriodicDuty
 // reads Run's source and fails if the call disappears.
 func (r *Resolver) PurgeOldFetches(ctx context.Context) (int64, error) {
 	if r.pool == nil {

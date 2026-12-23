@@ -253,15 +253,6 @@ func TestOutOfRangeStatusBecomes500(t *testing.T) {
 	}
 }
 
-func TestErrorReferenceReachesThePage(t *testing.T) {
-	r := newTestRenderer(t)
-	rec := httptest.NewRecorder()
-	r.ErrorRef(rec, httptest.NewRequest(http.MethodGet, "/", nil), http.StatusInternalServerError, "ref-abc123")
-	if !strings.Contains(rec.Body.String(), "ref-abc123") {
-		t.Fatal("the reference is not on the page, so a support call cannot start with it")
-	}
-}
-
 // TestHtmxErrorsAreFragments: swapping a whole document into a div
 // produces a page that looks broken in a way nobody can diagnose from a
 // screenshot.
@@ -366,18 +357,6 @@ func TestSecurityHeadersAreSetOnEverything(t *testing.T) {
 	SecurityHeaders(true, next).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
 	if rec.Header().Get("Strict-Transport-Security") == "" {
 		t.Error("HSTS was not sent when it was asked for")
-	}
-}
-
-func TestNotFoundHandler(t *testing.T) {
-	r := newTestRenderer(t)
-	rec := httptest.NewRecorder()
-	r.NotFound().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/hicbiryer", nil))
-	if rec.Code != http.StatusNotFound {
-		t.Fatalf("status %d", rec.Code)
-	}
-	if !strings.Contains(rec.Body.String(), "Sayfa bulunamadı") {
-		t.Error("the 404 page is not the written one")
 	}
 }
 

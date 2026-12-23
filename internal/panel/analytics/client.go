@@ -212,20 +212,6 @@ type Dashboard struct {
 	BeaconErr  error
 }
 
-// FetchDashboard reads both summaries for a site, concurrently.
-//
-// Concurrent because a page should not cost the sum of its calls, and
-// because the two are independent: neither answer changes what the other
-// asks for. One deadline covers the pair, so a page has a bound whatever
-// the API is doing.
-//
-// FetchSite with no breakdowns rather than its own implementation: two
-// copies of "fetch the summaries concurrently under one deadline" is two
-// places for a timeout or an error rule to drift.
-func (c *Client) FetchDashboard(ctx context.Context, site string, from, to time.Time) Dashboard {
-	return c.FetchSite(ctx, site, from, to, SiteRequest{Traffic: true, Beacon: true}).Dashboard
-}
-
 // KnownSites lists the sites each source has ever written a row for.
 //
 // This is what separates the two emptinesses that look identical in a

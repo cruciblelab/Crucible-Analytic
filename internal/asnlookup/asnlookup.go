@@ -309,10 +309,9 @@ func (r *Resolver) refresh(ctx context.Context) {
 // and Fallbacks are tried in order when the chosen one fails.
 //
 // Empty means the library's default, which is what every installation
-// made before M1 is already downloading. That equivalence is the phase's
-// first done criterion and TestAnUntouchedResolverFetchesTodaysDatasets
-// is what holds it: a deployment that has chosen nothing must not start
-// fetching something else because the library grew.
+// made before M1 is already downloading. TestTheDefaultsAreStillTodaysFiles
+// holds that: a deployment that has chosen nothing must not start fetching
+// something else because the library grew.
 // chosenSources is one consistent answer to "what should this refresh
 // fetch".
 type chosenSources struct {

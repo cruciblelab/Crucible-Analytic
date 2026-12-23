@@ -534,8 +534,6 @@ known_bot_asns = [64514, 64515]
 
 // --- A5.2: the settings that stop an attack ---
 
-// TestLiveBlocklistTakesTheStoredListOverTheFile.
-//
 // A nil source is the deployment that never granted SELECT on
 // panel_settings: it has to keep working from its file, which is the
 // promise A6 made and the reason a settings failure is logged rather

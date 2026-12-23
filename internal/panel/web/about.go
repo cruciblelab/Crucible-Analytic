@@ -57,7 +57,7 @@ const claudeMarkReason = "Anthropic's mark is their trademark; Apache-2.0 sectio
 // contributor is one row of the credits.
 type contributor struct {
 	// Name as it appears, and as CLA-SIGNATURES.md spells it. Not a
-	// coincidence: aboutContributorsMatchTheSignatures asserts it.
+	// coincidence: TestEveryContributorHasSignedTheCLA asserts it.
 	Name string
 	// RoleKey is a catalogue key, so the role is translated and the
 	// name is not.

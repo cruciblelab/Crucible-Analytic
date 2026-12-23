@@ -38,7 +38,7 @@ func TestTheThreeFailuresAreToldApart(t *testing.T) {
 			defer srv.Close()
 
 			c := mustClient(t, srv.URL, "jeton")
-			board := c.FetchDashboard(context.Background(), "bir", hourFrom, hourTo)
+			board := cards(context.Background(), c, "bir", hourFrom, hourTo)
 			if !errors.Is(board.TrafficErr, tc.want) {
 				t.Errorf("traffic error = %v, want %v", board.TrafficErr, tc.want)
 			}
@@ -53,7 +53,7 @@ func TestTheThreeFailuresAreToldApart(t *testing.T) {
 func TestAnUnreachableAPIIsNotAPanic(t *testing.T) {
 	// A port nothing is listening on.
 	c := mustClient(t, "http://127.0.0.1:1", "jeton")
-	board := c.FetchDashboard(context.Background(), "bir", hourFrom, hourTo)
+	board := cards(context.Background(), c, "bir", hourFrom, hourTo)
 	if !errors.Is(board.TrafficErr, ErrUnavailable) {
 		t.Errorf("err = %v, want ErrUnavailable", board.TrafficErr)
 	}
@@ -77,7 +77,7 @@ func TestANilClientAnswersRatherThanCrashing(t *testing.T) {
 	if c.Configured() {
 		t.Fatal("an empty address produced a configured client")
 	}
-	board := c.FetchDashboard(context.Background(), "bir", hourFrom, hourTo)
+	board := cards(context.Background(), c, "bir", hourFrom, hourTo)
 	if !errors.Is(board.TrafficErr, ErrUnavailable) || !errors.Is(board.BeaconErr, ErrUnavailable) {
 		t.Errorf("a nil client returned %v / %v", board.TrafficErr, board.BeaconErr)
 	}
@@ -113,7 +113,7 @@ func TestTheTwoSummariesAreFetchedConcurrently(t *testing.T) {
 
 	c := mustClient(t, srv.URL, "jeton")
 	started := time.Now()
-	board := c.FetchDashboard(context.Background(), "bir", hourFrom, hourTo)
+	board := cards(context.Background(), c, "bir", hourFrom, hourTo)
 	elapsed := time.Since(started)
 
 	if board.TrafficErr != nil || board.BeaconErr != nil {
@@ -150,7 +150,7 @@ func TestAWholePageHasADeadline(t *testing.T) {
 	defer cancel()
 
 	started := time.Now()
-	board := c.FetchDashboard(ctx, "bir", hourFrom, hourTo)
+	board := cards(ctx, c, "bir", hourFrom, hourTo)
 	if elapsed := time.Since(started); elapsed > RequestTimeout {
 		t.Errorf("the fetch took %v; the caller's deadline was ignored", elapsed)
 	}
@@ -195,7 +195,7 @@ func TestTheTokenIsSentAndTheRangeIsUTC(t *testing.T) {
 	to := time.Date(2026, 8, 19, 0, 0, 0, 0, istanbul)
 
 	c := mustClient(t, srv.URL, "gizli-jeton")
-	c.FetchDashboard(context.Background(), "bir site", from, to)
+	cards(context.Background(), c, "bir site", from, to)
 
 	mu.Lock()
 	defer mu.Unlock()
@@ -234,7 +234,7 @@ func TestAnEnormousResponseIsRefused(t *testing.T) {
 	defer srv.Close()
 
 	c := mustClient(t, srv.URL, "jeton")
-	board := c.FetchDashboard(context.Background(), "bir", hourFrom, hourTo)
+	board := cards(context.Background(), c, "bir", hourFrom, hourTo)
 	if !errors.Is(board.TrafficErr, ErrUnavailable) {
 		t.Errorf("err = %v, want ErrUnavailable", board.TrafficErr)
 	}
@@ -250,7 +250,7 @@ func TestGarbageThatIsNotJSONIsNotANumber(t *testing.T) {
 	defer srv.Close()
 
 	c := mustClient(t, srv.URL, "jeton")
-	board := c.FetchDashboard(context.Background(), "bir", hourFrom, hourTo)
+	board := cards(context.Background(), c, "bir", hourFrom, hourTo)
 	if !errors.Is(board.TrafficErr, ErrUnavailable) {
 		t.Errorf("err = %v, want ErrUnavailable", board.TrafficErr)
 	}
@@ -276,8 +276,13 @@ func mustClient(t *testing.T, base, token string) *Client {
 	return c
 }
 
+// cards asks for both summaries of a site and nothing else.
+func cards(ctx context.Context, c *Client, site string, from, to time.Time) Dashboard {
+	return c.FetchSite(ctx, site, from, to, SiteRequest{Traffic: true, Beacon: true}).Dashboard
+}
+
 // hourFrom and hourTo spread that range across the two arguments
-// FetchDashboard takes.
+// FetchSite takes.
 var hourFrom, hourTo = func() (time.Time, time.Time) {
 	to := time.Now().Truncate(time.Hour)
 	return to.Add(-time.Hour), to
@@ -304,7 +309,7 @@ func TestTheZoneTravelsWithTheRangeItCutTheEdgesIn(t *testing.T) {
 			if err != nil {
 				t.Skipf("no tzdata for %s on this host", name)
 			}
-			// Locked, because FetchDashboard fetches the two summaries
+			// Locked, because FetchSite fetches the two summaries
 			// concurrently on purpose - see the test above. The first
 			// version of this appended from both goroutines and the gate
 			// caught it as a race.
@@ -320,7 +325,7 @@ func TestTheZoneTravelsWithTheRangeItCutTheEdgesIn(t *testing.T) {
 
 			from := time.Date(2026, 3, 5, 0, 0, 0, 0, loc)
 			to := from.AddDate(0, 0, 1)
-			mustClient(t, srv.URL, "jeton").FetchDashboard(context.Background(), "bir", from, to)
+			cards(context.Background(), mustClient(t, srv.URL, "jeton"), "bir", from, to)
 
 			mu.Lock()
 			defer mu.Unlock()

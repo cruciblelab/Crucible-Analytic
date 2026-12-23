@@ -15,8 +15,8 @@ import (
 //
 // # Why this test exists when one already covered the rule
 //
-// It did not cover the rule. TestOwnershipCannotExpire goes through
-// AddMember, which refuses the grant in Go and returns
+// It did not cover the rule. TestStore_RealDB_AnOwnershipCannotBeTemporary
+// goes through AddMember, which refuses the grant in Go and returns
 // ErrOwnershipCannotExpire - so the statement never reaches the
 // database and the CHECK constraint is never consulted. Measured:
 // deleting

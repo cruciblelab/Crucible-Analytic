@@ -88,26 +88,6 @@ func TestControls_VerboseOnlyEverLowersTheThreshold(t *testing.T) {
 	}
 }
 
-func TestVerboseActive_ReportsTheRemainingTime(t *testing.T) {
-	now := time.Date(2026, 5, 6, 12, 0, 0, 0, time.UTC)
-	until := now.Add(14 * time.Minute)
-
-	active, left := VerboseActive(until.Format(time.RFC3339), now)
-	if !active {
-		t.Fatal("reported inactive during the window")
-	}
-	if left < 13*time.Minute || left > 15*time.Minute {
-		t.Errorf("remaining = %v, want about 14 minutes", left)
-	}
-
-	if active, _ := VerboseActive(until.Format(time.RFC3339), now.Add(time.Hour)); active {
-		t.Error("reported active after the window closed")
-	}
-	if active, _ := VerboseActive("", now); active {
-		t.Error("reported active with nothing set")
-	}
-}
-
 // A nil Controls must be usable, so a caller that never took one does not
 // have to branch.
 func TestControls_NilIsSafe(t *testing.T) {

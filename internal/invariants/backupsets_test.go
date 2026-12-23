@@ -150,8 +150,7 @@ func TestNoTableIsBothIncludedAndExcluded(t *testing.T) {
 	}
 }
 
-// TestTheSetsHaveWordsSomewhereReadable is a placeholder-free check that
-// the set names are usable as message keys: they become
+// The set names have to be usable as message keys: they become
 // "saglik.yedek.kume.<name>" when the page arrives, and a name with a
 // dot or a space in it would silently split that key.
 func TestTheSetNamesCanBeMessageKeys(t *testing.T) {

@@ -39,9 +39,8 @@ import (
 //
 // The collector's database role may only SELECT on panel_settings, and
 // widening that is not a trade worth making: a service that could write
-// this table could change the retention period and the IP storage mode,
-// which are the two settings sitting behind the developer password
-// precisely because they carry legal weight.
+// this table could change the IP storage mode, which sits behind the
+// developer password precisely because it carries legal weight.
 //
 // So the migration runs as the panel, from a shell, once - the same
 // shape as applying the schema, minting a developer link, or minting an

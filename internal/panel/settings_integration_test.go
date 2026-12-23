@@ -284,7 +284,7 @@ func TestSettings_LiveKeysMatchWhatServicesRead(t *testing.T) {
 			"found nothing and every check here would pass by comparing empty sets")
 	}
 	for _, key := range readByServices {
-		def, ok := Lookup(key)
+		def, ok := DefinitionFor(key)
 		if !ok {
 			t.Errorf("a service reads %q but the panel does not define it, so nobody can change it", key)
 			continue
@@ -719,7 +719,7 @@ func TestGuardedSettings_CannotBeWrittenThroughTheOrdinaryPath(t *testing.T) {
 	ctx := context.Background()
 
 	for _, key := range GuardedKeys() {
-		def, _ := Lookup(key)
+		def, _ := DefinitionFor(key)
 		site := ""
 		if def.Scope == ScopeSite {
 			site = "site-a"
@@ -934,7 +934,7 @@ func TestGuardedSettings_WithNoPasswordConfiguredNothingCanBeChanged(t *testing.
 // about to do.
 func TestGuardedSettings_EachOneExplainsItself(t *testing.T) {
 	for _, key := range GuardedKeys() {
-		def, _ := Lookup(key)
+		def, _ := DefinitionFor(key)
 		if def.GateReason == "" {
 			t.Errorf("%s is guarded but gives no reason", key)
 		}

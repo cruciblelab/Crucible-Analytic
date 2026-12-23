@@ -197,10 +197,46 @@ func TestTheOperationSweepHandlesUnfinishedOperations(t *testing.T) {
 
 // TestOneFailingSweepDoesNotStopTheOthers.
 //
-// Independent tables, and a permission problem on one is not a reason to
-// let the other three grow. Measured by running the whole pass against a
-// role that can sweep, and asserting the report accounts for each table
-// separately rather than collapsing into a single number.
+// The first sweep of the pass is the one made to fail, by holding its
+// table: a pass that stopped at its first error would then leave every
+// table after it alone, and the log line would read the same.
+func TestOneFailingSweepDoesNotStopTheOthers(t *testing.T) {
+	store, admin := housekeepingStore(t)
+	ctx := context.Background()
+
+	old := time.Now().Add(-logRetention - time.Hour)
+	if _, err := admin.Exec(ctx, `
+		INSERT INTO panel_logs (at, service, level, message)
+		VALUES ($1, $2, 'WARN', 'süpürme testi: kilit')`, old, testdb.Collector); err != nil {
+		t.Fatal(err)
+	}
+
+	held, err := admin.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = held.Rollback(ctx) }()
+	if _, err := held.Exec(ctx, `LOCK TABLE panel_login_attempts IN ACCESS EXCLUSIVE MODE`); err != nil {
+		t.Fatal(err)
+	}
+	impatient := store.pool.Config()
+	impatient.ConnConfig.RuntimeParams["lock_timeout"] = "200ms"
+	pool, err := pgxpool.NewWithConfig(ctx, impatient)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+
+	report, err := (&Store{pool: pool}).Housekeeping(ctx)
+	if err == nil {
+		t.Error("the pass says nothing went wrong, with a table it could not sweep")
+	}
+	if report.Logs != 1 || hasRow(logMessages(t, admin), "süpürme testi: kilit") {
+		t.Errorf("the sweep after the failed one did not run: %+v", report)
+	}
+}
+
+// Every table's count is its own rather than one number for the pass.
 func TestHousekeepingReportsEachTableSeparately(t *testing.T) {
 	store, admin := housekeepingStore(t)
 	ctx := context.Background()

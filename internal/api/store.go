@@ -141,8 +141,8 @@ type Store struct {
 	// forgets to fill is not a weaker check, it is no check. Two things
 	// close that. Zero reads as the measured budget, so a Store built by
 	// hand - which several tests in this package do - behaves like one
-	// the binary built; and TestNewStoreCarriesTheMeasuredRowBudget asks
-	// a Store built the way the binary builds one what its budget is.
+	// the binary built; and TestAStoreNobodyConfiguredUsesTheMeasuredRowBudget
+	// asks such a Store what its budget is.
 	exactRows int
 }
 

@@ -83,7 +83,7 @@ const SetSirlar = "sirlar"
 // discovered at the only moment it matters. The directory is the
 // authority on what configuration this machine has.
 //
-// TestEverySecretInstallWritesIsCollected reads release/install.sh and
+// TestEveryFileInstallWritesIsCollected reads release/install.sh and
 // checks that every file it writes into the configuration directory is
 // picked up by this pattern or named below, so "the pattern is right"
 // is measured against the script that creates them rather than

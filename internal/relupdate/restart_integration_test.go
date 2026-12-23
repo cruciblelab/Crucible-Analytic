@@ -383,9 +383,9 @@ func TestAnEmptyCheckpointSaysSoRatherThanReportingSuccess(t *testing.T) {
 	}
 }
 
-// TestForgetOnlyHappensAfterTheServicesReport is asserted through the
-// runner in runner_integration_test.go; here it is the narrow claim that
-// Forget removes the directory and tolerates being handed nothing.
+// When Forget may be called is the runner's, and is asserted in
+// runner_integration_test.go; here it is the narrow claim that it removes
+// the directory and tolerates being handed nothing.
 func TestForgetRemovesTheCheckpointAndToleratesNothing(t *testing.T) {
 	in := Installer{Prefix: t.TempDir()}
 	if err := in.Forget(""); err != nil {

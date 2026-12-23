@@ -74,9 +74,7 @@ type Config struct {
 	// would only be able to report its own failure.
 	PanelDSN string `toml:"panel_dsn"`
 	// AnalyticsAPIURL is the read-only API this panel pulls numbers
-	// from. Not required yet - no page reads it before group D - but
-	// declared here so a deployment configured today does not need
-	// editing later.
+	// from. Not required: without it the dashboards say they have none.
 	AnalyticsAPIURL string `toml:"analytics_api_url"`
 	// AnalyticsAPIToken is the bearer token for that API.
 	AnalyticsAPIToken string `toml:"analytics_api_token"`

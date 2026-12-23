@@ -194,6 +194,19 @@ func TestLimitsComeFromTheDatabaseFieldByField(t *testing.T) {
 	if got.Policy != limiter.PolicyThrottle {
 		t.Errorf("policy = %q, want throttle", got.Policy)
 	}
+
+	// ---- 0, which the settings page draws for a limit nobody set ----
+	//
+	// The page says the file's value applies then. Read as a number it
+	// means no limit at all, which is what saving the page used to do.
+	for _, key := range []string{settings.KeyBeaconMaxConcurrent,
+		settings.KeyBeaconMaxPerSecond, settings.KeyBeaconThrottleQueue} {
+		storeSetting(t, key, 0)
+	}
+	got = cfg.LiveLimits(liveSource(t, pool))
+	if got.MaxConcurrentConnections != 100 || got.MaxRequestsPerSecond != 200 || got.ThrottleQueueSize != 50 {
+		t.Errorf("a stored 0 did not leave the file's limits in place: %+v", got)
+	}
 }
 
 // TestTheCollectorsLimitsAreNotTheBeacons.

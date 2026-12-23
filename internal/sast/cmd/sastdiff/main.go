@@ -2,7 +2,7 @@
 // baseline and reports only what is new.
 //
 // It lives under internal/ rather than in the repository's cmd/ directory
-// on purpose: cmd/ holds the five binaries that make up the product, and
+// on purpose: cmd/ holds the binaries that make up the product, and
 // "how many binaries does this product have" is a question with an exact
 // answer that a development tool should not change.
 //

@@ -1,7 +1,5 @@
 package ui
 
-import "time"
-
 // NoticeLevel is the closed set of banner kinds. Closed because the
 // class it maps to is written into the page's HTML and the role it maps
 // to is what a screen reader announces: neither is a place for a string
@@ -131,13 +129,8 @@ type Page struct {
 
 // errorPage is Data for the error template.
 type errorPage struct {
-	Status int
-	Body   string
-	// At and Reference appear only on server-side failures, and exist
-	// so a support conversation can start with something that can be
-	// found in the log rather than with "it said something went wrong".
-	At        time.Time
-	Reference string
+	Status    int
+	Body      string
 	BackURL   string
 	BackLabel string
 }

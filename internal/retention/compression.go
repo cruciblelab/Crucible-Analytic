@@ -47,8 +47,8 @@ import (
 //
 // Halving is not fixing: 30 days still sits on the timeout. The query
 // still touches every row in the range, and no physical layout changes
-// that. The other half is a precomputed rollup, planned as O2, and this
-// package does not pretend to be it.
+// that. The other half is the precomputed rollup, which is
+// internal/storage's (rollup.go).
 //
 // # Who does the compressing
 //
