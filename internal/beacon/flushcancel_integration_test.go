@@ -138,9 +138,26 @@ func TestAWedgedDatabaseDoesNotHoldShutdownOpen(t *testing.T) {
 	stopping, cancel := context.WithCancel(context.Background())
 	cancel()
 
+	// Beside it a writer stopping with a buffer of several batches: they
+	// share one bound rather than having one each.
+	full := &Writer{pool: pool, logger: w.logger, events: make(chan Row, 3), batchSize: 1, flushInterval: time.Hour}
+	for range 3 {
+		full.Enqueue(rows[0])
+	}
+	drained := make(chan time.Duration, 1)
+
 	start := time.Now()
+	go func() { full.drain(stopping, nil); drained <- time.Since(start) }()
 	w.flush(stopping, rows)
 	elapsed := time.Since(start)
+	select {
+	case took := <-drained:
+		if _, dropped := full.Counters(); dropped != 3 {
+			t.Errorf("%d events counted as lost after %v, want 3", dropped, took)
+		}
+	case <-time.After(5 * time.Second):
+		t.Errorf("a buffer of three batches still holds shutdown open after %v", time.Since(start))
+	}
 
 	select {
 	case <-accepted:

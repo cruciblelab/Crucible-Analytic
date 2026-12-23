@@ -138,14 +138,25 @@ func rolledBack(err error) bool {
 // Landed asks what became of an in-doubt transaction. It reports true
 // when its rows are in the table, false when they are not and never will
 // be, and an error when nobody can say yet.
+//
+// A server that has never given out that id - restored from before it, or
+// crashed before any of it reached the disk - says so with an error of its
+// own, and that is a no.
 func Landed(ctx context.Context, pool *pgxpool.Pool, tx int64) (bool, error) {
 	var status *string
 	if err := pool.QueryRow(ctx, `SELECT txid_status($1)`, tx).Scan(&status); err != nil {
+		var pg *pgconn.PgError
+		if errors.As(err, &pg) && pg.Code == "22023" { // "transaction ID ... is in the future"
+			return false, nil
+		}
 		return false, err
 	}
 	switch {
 	case status == nil:
-		return false, fmt.Errorf("transaction %d is older than what the server remembers", tx)
+		// Hundreds of millions of transactions ago. Nobody will ever be
+		// able to say, so this answers with the mistake that costs less:
+		// rows missing rather than rows counted twice.
+		return true, nil
 	case *status == "committed":
 		return true, nil
 	case *status == "aborted":

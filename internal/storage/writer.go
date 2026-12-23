@@ -101,10 +101,9 @@ func (w *Writer) Check(ctx context.Context) error {
 //
 // Rows the database refuses for what they hold are left out, counted as
 // failed and logged, and the rest are written: fewer than len(rows) with
-// a nil error means that. With an error, no row was written - or, when
-// the connection was lost under the commit, nobody can say (rowcopy); a
-// caller that writes the interval again then risks a second summary of
-// the same addresses, which reads as addresses seen in two intervals.
+// a nil error means that. With an error, no row was written, except with
+// *rowcopy.InDoubt: Landed says then. Nothing is counted as failed for an
+// error, because the caller may write the rows again; see GaveUp.
 func (w *Writer) WriteRows(ctx context.Context, rows []Row) (int64, error) {
 	res, err := rowcopy.Write(ctx, w.pool, rowcopy.Table{Name: tableName, Columns: columns}, len(rows), func(i int) []any {
 		r := rows[i]
@@ -115,7 +114,6 @@ func (w *Writer) WriteRows(ctx context.Context, rows []Row) (int64, error) {
 		}
 	})
 	if err != nil {
-		w.failed.Add(uint64(len(rows))) // len is never negative
 		return 0, fmt.Errorf("storage: copy rows: %w", err)
 	}
 	if res.Refused > 0 {
@@ -140,6 +138,15 @@ func (w *Writer) logger() *slog.Logger {
 	}
 	return slog.Default()
 }
+
+// Landed says whether the write that ended in *rowcopy.InDoubt with this
+// transaction is in the table.
+func (w *Writer) Landed(ctx context.Context, tx int64) (bool, error) {
+	return rowcopy.Landed(ctx, w.pool, tx)
+}
+
+// GaveUp counts rows whose write failed and that will not be tried again.
+func (w *Writer) GaveUp(rows int) { w.failed.Add(uint64(rows)) }
 
 // Counters reports rows written and rows lost to a failed write, since
 // the process started.

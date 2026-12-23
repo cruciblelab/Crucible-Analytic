@@ -2085,6 +2085,14 @@ bellek ister (varsayılan 10.000'de süreç 24 MB'tan 34 MB'a çıktı).
 Tampon yalnız düşmenin ne zaman başlayacağını değiştirir. Bellek
 sınırı olan bir konteynerde, sınırın içinde kalacak bir boy seçin.
 
+Veritabanı kısa süre gidip gelirse (yeniden başlatma, ağ kesintisi)
+tampona sığan olaylar kaybolmaz: yazılamayan grup bekletilir, en geç 30
+saniyede bir yeniden denenir ve bir saat sonra bırakılır. Collector da
+yazamadığı aralığı bir sonrakiyle birlikte yazar; bir adresi en çok
+`[cache] ttl_seconds` kadar hatırladığı için (varsayılan 5 dakika) daha
+uzun kesintide o adresin satırı kaybolur ve **Sağlık** sayfasında
+**Düşürülen** olarak görünür.
+
 ### Kaydı duraklatmak: olay sırasında
 
 **Ayarlar → Toplama → Kaydı duraklat**. Seçenekler 1 saat, 6 saat, 1 gün

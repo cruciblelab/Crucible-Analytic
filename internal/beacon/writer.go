@@ -2,6 +2,7 @@ package beacon
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sync/atomic"
@@ -24,6 +25,19 @@ const tableName = "beacon_events"
 // used to. Detached is not unbounded - a database that has stopped
 // answering must not hold shutdown open.
 const flushTimeout = 10 * time.Second
+
+// How a batch that could not be written is tried again: after the flush
+// interval, then after twice as long each time up to retryAtMost, and not
+// past heldAtMost.
+//
+// The last is for a batch that fails for its own sake in a way
+// internal/rowcopy does not know. Until it is given up nothing behind it
+// is written either, so the bound is the length of outage worth bridging
+// rather than for ever.
+const (
+	retryAtMost = 30 * time.Second
+	heldAtMost  = time.Hour
+)
 
 // The two columns holding something derived from the visitor's address.
 //
@@ -64,6 +78,10 @@ var columns = []string{
 // on customers' sites. Enqueue instead does a single non-blocking
 // channel send and returns.
 //
+// A write that fails is tried again, and while it waits the buffer fills
+// behind it: a database that restarts loses no event the buffer has room
+// for. Nothing more is held than the buffer and the one batch.
+//
 // The consequence, stated plainly: events that are buffered when the
 // process dies are lost. That is the right trade for analytics - a
 // dropped pageview is a rounding error, whereas a page that renders
@@ -83,8 +101,24 @@ type Writer struct {
 	dropped atomic.Uint64
 	written atomic.Uint64
 	logger  *slog.Logger
-	// refusals bounds the line about rows the database refused.
-	refusals logging.Bounded
+	// lines bounds, per kind, the lines about writes that went wrong.
+	lines logging.Bounded
+
+	// held is about the batch waiting to be tried again. Run's alone.
+	held       heldBatch
+	heldAtMost time.Duration
+}
+
+// heldBatch is what is known of a batch that could not be written. The
+// zero value is that there is none.
+type heldBatch struct {
+	failures    int
+	since, next time.Time
+	// doubt is the transaction whose COMMIT was sent and whose answer was
+	// lost, or 0. The batch is not sent again before the server has said
+	// that it did not carry it out: rows sent twice are visits nobody
+	// made, and nothing in the table could tell them from real ones.
+	doubt int64
 }
 
 // WriterConfig configures a Writer. Zero values get sensible defaults.
@@ -158,6 +192,7 @@ func NewWriter(ctx context.Context, databaseURL string, cfg WriterConfig) (*Writ
 		flushInterval: cfg.FlushInterval,
 		batchSize:     cfg.BatchSize,
 		logger:        cfg.Logger,
+		heldAtMost:    heldAtMost,
 	}, nil
 }
 
@@ -211,37 +246,28 @@ func (w *Writer) Run(ctx context.Context) {
 	lastDropped := uint64(0)
 
 	for {
+		// While a batch waits to be tried again nothing is taken out of
+		// the buffer behind it: the buffer is the bound on what an outage
+		// can hold in memory.
+		events := w.events
+		if w.held.failures > 0 {
+			events = nil
+		}
 		select {
 		case <-ctx.Done():
-			// Drain without blocking: everything already buffered gets
-			// written, but no new arrival can keep shutdown going
-			// forever.
-			for {
-				select {
-				case row := <-w.events:
-					batch = append(batch, row)
-					if len(batch) >= w.batchSize {
-						batch = w.flush(ctx, batch)
-					}
-					continue
-				default:
-				}
-				break
-			}
-			// No fresh context built here any more: flush detaches from
-			// cancellation itself, for every caller, which is what the
-			// two call sites below needed as well. One rule, one place.
-			w.flush(ctx, batch)
+			w.drain(ctx, batch)
 			return
 
-		case row := <-w.events:
+		case row := <-events:
 			batch = append(batch, row)
 			if len(batch) >= w.batchSize {
 				batch = w.flush(ctx, batch)
 			}
 
-		case <-ticker.C:
-			batch = w.flush(ctx, batch)
+		case now := <-ticker.C:
+			if !now.Before(w.held.next) {
+				batch = w.flush(ctx, batch)
+			}
 
 			// Drops are reported here rather than per-event so a
 			// sustained outage produces one line per interval instead
@@ -256,8 +282,41 @@ func (w *Writer) Run(ctx context.Context) {
 	}
 }
 
-// flush writes batch and returns an empty batch to continue with. The
-// returned slice reuses batch's array, so steady-state flushing does no
+// drain writes everything already buffered, for a process that is
+// stopping. All of it inside one flushTimeout: during an outage a full
+// buffer is many batches, and a timeout for each would outlast the time a
+// service manager gives a unit to stop.
+func (w *Writer) drain(ctx context.Context, batch []Row) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), flushTimeout)
+	defer cancel()
+	lost, reason := 0, error(nil)
+	for {
+		for more := true; more && len(batch) < max(w.batchSize, 1); {
+			// Without blocking: no new arrival can keep shutdown going.
+			select {
+			case row := <-w.events:
+				batch = append(batch, row)
+			default:
+				more = false
+			}
+		}
+		if len(batch) == 0 {
+			break
+		}
+		if err := w.write(ctx, batch); err != nil {
+			lost, reason = lost+len(batch), err
+		}
+		batch, w.held = batch[:0], heldBatch{}
+	}
+	if lost > 0 {
+		w.dropped.Add(uint64(lost))
+		w.log().Error("beacon: stopping with events the database did not take", "rows", lost, "err", reason)
+	}
+}
+
+// flush writes batch and returns the batch to continue with: an empty one,
+// or the same one when it could not be written and is to be tried again.
+// The empty one reuses batch's array, so steady-state flushing does no
 // further allocation.
 func (w *Writer) flush(ctx context.Context, batch []Row) []Row {
 	if len(batch) == 0 {
@@ -266,8 +325,8 @@ func (w *Writer) flush(ctx context.Context, batch []Row) []Row {
 	// A write that has started finishes.
 	//
 	// Cancellation stops new work; it must not abort a COPY that is
-	// already going out, because those rows have left the buffer and
-	// nothing will send them again. Measured before this line existed:
+	// already going out: that would leave its rows to a drain that has
+	// seconds. Measured before this line existed:
 	// a cancel landing during the COPY discarded the whole batch, up to
 	// batchSize events on every clean stop - and Run's own contract says
 	// a clean shutdown loses nothing.
@@ -282,19 +341,70 @@ func (w *Writer) flush(ctx context.Context, batch []Row) []Row {
 	writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), flushTimeout)
 	defer cancel()
 
-	n, err := w.WriteRows(writeCtx, batch)
-	if err != nil {
-		// The batch is discarded rather than retried. Retrying in place
-		// would stall the drain loop while the buffer behind it keeps
-		// filling, converting a transient database problem into total
-		// event loss instead of partial - and there is no durable queue
-		// here to retry from anyway.
-		w.log().Error("beacon: write failed, batch dropped", "err", err, "rows", len(batch))
+	if err := w.write(writeCtx, batch); err != nil {
+		return w.hold(batch, err)
+	}
+	if w.held.failures > 0 {
+		w.log().Info("beacon: events are written again",
+			"after", time.Since(w.held.since).Round(time.Second), "failures", w.held.failures)
+		w.held = heldBatch{}
+	}
+	return batch[:0]
+}
+
+// hold keeps a batch that could not be written, or gives it up if it has
+// been tried for heldAtMost.
+func (w *Writer) hold(batch []Row, reason error) []Row {
+	now := time.Now()
+	if w.held.failures == 0 {
+		w.held.since = now
+	}
+	if now.Sub(w.held.since) >= w.heldAtMost {
+		w.log().Error("beacon: write failed, batch dropped",
+			"err", reason, "rows", len(batch), "failures", w.held.failures+1)
 		w.dropped.Add(uint64(len(batch)))
+		w.held = heldBatch{}
 		return batch[:0]
 	}
+	wait := w.flushInterval
+	for range w.held.failures {
+		if wait *= 2; wait >= retryAtMost {
+			break
+		}
+	}
+	w.held.failures++
+	w.held.next = now.Add(min(wait, max(retryAtMost, w.flushInterval)))
+	if w.lines.Allow(w.log(), slog.LevelError, logging.CategoryError, "beacon: write failed") {
+		w.log().Error("beacon: write failed; the events are kept and tried again",
+			"err", reason, "rows", len(batch), "failures", w.held.failures)
+	}
+	return batch
+}
+
+// write puts batch in the table, once: if an earlier try of the same batch
+// ended with its COMMIT unanswered, the server is asked about that first.
+func (w *Writer) write(ctx context.Context, batch []Row) error {
+	if w.held.doubt != 0 {
+		landed, err := rowcopy.Landed(ctx, w.pool, w.held.doubt)
+		if err != nil {
+			return fmt.Errorf("beacon: ask about an unanswered commit: %w", err)
+		}
+		w.held.doubt = 0
+		if landed {
+			w.written.Add(uint64(len(batch)))
+			return nil
+		}
+	}
+	n, err := w.WriteRows(ctx, batch)
+	if err != nil {
+		var doubt *rowcopy.InDoubt
+		if errors.As(err, &doubt) {
+			w.held.doubt = doubt.Tx
+		}
+		return err
+	}
 	w.written.Add(uint64(n))
-	return batch[:0]
+	return nil
 }
 
 // WriteRows batch-inserts rows via COPY and returns how many were
@@ -321,7 +431,7 @@ func (w *Writer) WriteRows(ctx context.Context, rows []Row) (int64, error) {
 	}
 	if res.Refused > 0 {
 		w.dropped.Add(uint64(res.Refused))
-		if w.refusals.Allow(w.log(), slog.LevelError, logging.CategoryError, "beacon: rows refused") {
+		if w.lines.Allow(w.log(), slog.LevelError, logging.CategoryError, "beacon: rows refused") {
 			w.log().Error("beacon: the database refused some events for what they hold; the rest of the batch was written",
 				"rows", res.Refused, "written", res.Written, "err", res.Reason)
 		}

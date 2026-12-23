@@ -2,14 +2,18 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/netip"
+	"slices"
+	"sort"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/cruciblelab/crucible-analytic/internal/privacy"
 	"github.com/cruciblelab/crucible-analytic/internal/ratestore"
+	"github.com/cruciblelab/crucible-analytic/internal/rowcopy"
 	"github.com/cruciblelab/crucible-analytic/internal/scoring"
 )
 
@@ -17,6 +21,11 @@ import (
 // tests substitute a fake to exercise Flusher without a live database.
 type RowWriter interface {
 	WriteRows(ctx context.Context, rows []Row) (int64, error)
+	// Landed says what became of a write that ended in *rowcopy.InDoubt.
+	Landed(ctx context.Context, tx int64) (bool, error)
+	// GaveUp counts rows that failed to be written and will not be tried
+	// again.
+	GaveUp(rows int)
 }
 
 // Flusher periodically snapshots a RateStore, scores each active IP,
@@ -67,6 +76,14 @@ type Flusher struct {
 	// Nil is never paused, which is every test and every build before
 	// the pause existed.
 	Pause *Pause
+
+	// StoreKeeps is how long Store remembers an address that makes no
+	// request, which is how long a row can wait for the database. Zero is
+	// for ever.
+	StoreKeeps time.Duration
+
+	// doubt is Run's alone.
+	doubt *unanswered
 }
 
 // Pause is one site's recording pause: the span it covers, and how much it
@@ -98,8 +115,16 @@ type Flusher struct {
 type Pause struct {
 	mu          sync.Mutex
 	from, until time.Time
-	held        atomic.Uint64
+	// ended is the spans before this one whose visits a flush has yet to
+	// pass. Usually none; a pause that ended during a database outage is
+	// here until the outage has too.
+	ended []span
+	held  atomic.Uint64
 }
+
+type span struct{ from, until time.Time }
+
+func (s span) holds(seen time.Time) bool { return !seen.Before(s.from) && seen.Before(s.until) }
 
 // SetUntil applies the pause setting as read at now: paused until end, or
 // recording if end is not after now (the zero time included).
@@ -116,6 +141,9 @@ func (p *Pause) SetUntil(end, now time.Time) {
 	case end.After(now) && inForce:
 		p.until = end // moved, the same pause
 	case end.After(now):
+		if p.until.After(p.from) {
+			p.ended = append(p.ended, span{p.from, p.until})
+		}
 		p.from, p.until = now, end
 	case inForce:
 		p.until = now // lifted
@@ -145,7 +173,44 @@ func (p *Pause) Holds(seen time.Time) bool {
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return !seen.Before(p.from) && seen.Before(p.until)
+	for _, s := range p.ended {
+		if s.holds(seen) {
+			return true
+		}
+	}
+	return span{p.from, p.until}.holds(seen)
+}
+
+// outside is the snapshots the pause does not hold.
+func (p *Pause) outside(snapshots []ratestore.Snapshot) []ratestore.Snapshot {
+	if p == nil {
+		return snapshots
+	}
+	out := make([]ratestore.Snapshot, 0, len(snapshots))
+	for _, snap := range snapshots {
+		if !p.Holds(snap.LastSeen) {
+			out = append(out, snap)
+		}
+	}
+	return out
+}
+
+// count adds rows kept out of the table. Once their flush is through, not
+// when it is tried: an outage tries many times.
+func (p *Pause) count(held int) {
+	if p != nil && held > 0 {
+		p.held.Add(uint64(held))
+	}
+}
+
+// writtenUpTo forgets the ended spans no later flush will ask about.
+func (p *Pause) writtenUpTo(t time.Time) {
+	if p == nil {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.ended = slices.DeleteFunc(p.ended, func(s span) bool { return !s.until.After(t) })
 }
 
 // Held is how many rows the pause has kept out of the table since start.
@@ -230,6 +295,10 @@ const flushTimeout = 5 * time.Second
 // Run flushes every f.Interval until ctx is cancelled, then performs one
 // best-effort final flush (bounded to 5s) so the last partial interval's
 // activity isn't silently dropped on shutdown.
+//
+// A flush that failed leaves lastFlush where it was, so the next one
+// covers its interval as well: a database that restarts costs nothing as
+// long as it is back before the rate store forgets the addresses.
 func (f *Flusher) Run(ctx context.Context) {
 	ticker := time.NewTicker(f.Interval)
 	defer ticker.Stop()
@@ -251,69 +320,158 @@ func (f *Flusher) Run(ctx context.Context) {
 			f.flushOnce(ctx, lastFlush, time.Now())
 			return
 		case <-ticker.C:
-			now := time.Now()
-			f.flushOnce(ctx, lastFlush, now)
-			lastFlush = now
+			lastFlush = f.flushOnce(ctx, lastFlush, time.Now())
 		}
 	}
 }
 
-func (f *Flusher) flushOnce(ctx context.Context, since, now time.Time) {
+// rowsPerWrite is how many addresses go into one write. A flush that has
+// to cover an outage has many intervals' worth, and each write has
+// flushTimeout: in one piece it could fail every time and be larger every
+// time.
+const rowsPerWrite = 10_000
+
+// unanswered is a write whose COMMIT was sent and whose answer was lost.
+type unanswered struct {
+	tx int64
+	// upTo is where the next flush starts if it did go in, and held what
+	// a pause kept out of it.
+	upTo time.Time
+	held int
+}
+
+// flushOnce writes a row for every address last seen since since, and
+// returns where the next flush has to start: at now when everything is
+// written, at the first address that is not when it is not. The rate store
+// is not drained by being read, so an interval that failed is read again.
+//
+// With ctx already cancelled it is the last flush, and what it cannot
+// write is lost, and counted.
+func (f *Flusher) flushOnce(ctx context.Context, since, now time.Time) time.Time {
 	snapshots := f.Store.Snapshot(since, now)
-	if len(snapshots) == 0 {
-		return
-	}
-	// What was last seen while paused is not recorded, now or later - see
-	// Pause for why the address's latest request decides.
-	if f.Pause != nil {
-		kept := snapshots[:0]
-		for _, snap := range snapshots {
-			if !f.Pause.Holds(snap.LastSeen) {
-				kept = append(kept, snap)
-			}
-		}
-		if held := len(snapshots) - len(kept); held > 0 {
-			f.Pause.held.Add(uint64(held))
-			f.logger().Debug("rows held: recording is paused", "rows", held)
-		}
-		if snapshots = kept; len(snapshots) == 0 {
-			return
-		}
+	sort.Slice(snapshots, func(i, j int) bool { return snapshots[i].LastSeen.Before(snapshots[j].LastSeen) })
+
+	// A write that has started finishes.
+	//
+	// Cancellation stops new work; it must not abort a write already going
+	// out, whose rows would then wait for a last flush that has seconds.
+	// Between two writes it does stop this flush, and the last one goes on
+	// from where it got to.
+	//
+	// Bounded, because detached is not unbounded: five seconds a write,
+	// and five seconds for the whole of the last flush, so a clean stop
+	// waits no longer than it used to.
+	last, detached := ctx.Err() != nil, context.WithoutCancel(ctx)
+	if last {
+		var cancel context.CancelFunc
+		detached, cancel = context.WithTimeout(detached, flushTimeout)
+		defer cancel()
 	}
 
-	rows := BuildRows(snapshots, now, RowOptions{
+	if f.doubt != nil {
+		landed, err := f.settle(detached)
+		if err != nil {
+			return f.failed(snapshots, since, now, last, err)
+		}
+		if landed {
+			since = later(since, f.doubt.upTo)
+			f.Pause.count(f.doubt.held)
+		}
+		f.doubt = nil
+		snapshots = snapshots[sort.Search(len(snapshots), func(i int) bool { return !snapshots[i].LastSeen.Before(since) }):]
+	}
+
+	var written int64
+	for len(snapshots) > 0 {
+		if !last && ctx.Err() != nil {
+			return since
+		}
+		// Whole moments: the next flush is told where to start by time.
+		n := min(rowsPerWrite, len(snapshots))
+		for n < len(snapshots) && snapshots[n].LastSeen.Equal(snapshots[n-1].LastSeen) {
+			n++
+		}
+		upTo := now
+		if n < len(snapshots) {
+			upTo = snapshots[n].LastSeen
+		}
+		// What was last seen while paused is not recorded, now or later -
+		// see Pause for why the address's latest request decides.
+		record := f.Pause.outside(snapshots[:n])
+		if held := n - len(record); held > 0 {
+			f.logger().Debug("rows held: recording is paused", "rows", held)
+		}
+		count, err := f.write(detached, record, now)
+		if err != nil {
+			var doubt *rowcopy.InDoubt
+			if errors.As(err, &doubt) {
+				f.doubt = &unanswered{tx: doubt.Tx, upTo: upTo, held: n - len(record)}
+			}
+			return f.failed(snapshots, since, now, last, err)
+		}
+		f.Pause.count(n - len(record))
+		written += count
+		since, snapshots = upTo, snapshots[n:]
+	}
+	if written > 0 {
+		f.logger().Info("flush complete", "rows", written)
+	}
+	f.Pause.writtenUpTo(now)
+	return now
+}
+
+func (f *Flusher) write(ctx context.Context, snapshots []ratestore.Snapshot, now time.Time) (int64, error) {
+	if len(snapshots) == 0 {
+		return 0, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, flushTimeout)
+	defer cancel()
+	return f.Writer.WriteRows(ctx, BuildRows(snapshots, now, RowOptions{
 		SiteID:       f.SiteID,
 		KnownBots:    f.KnownBots,
 		KnownBotASNs: f.knownBotASNs(),
 		Resolver:     f.Resolver,
 		IPMode:       f.ipMode(),
 		IPHashKey:    f.IPHashKey,
-	})
-	// A write that has started finishes.
-	//
-	// Cancellation stops new work; it must not abort a write already
-	// going out. These rows came from Snapshot(since, now) and Run
-	// advances lastFlush whether this succeeded or not, so a write
-	// killed here is a window nothing retries: the requests in it are
-	// gone from the collector's history.
-	//
-	// The same defect as the beacon's, found by measuring the
-	// neighbour after fixing that one. There the shutdown branch built
-	// a fresh context and the ticker branch did not; here it was
-	// identical, line for line.
-	//
-	// Bounded, because detached is not unbounded: five seconds, the
-	// value the shutdown branch already used, so a clean stop waits no
-	// longer than it used to.
-	writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), flushTimeout)
-	defer cancel()
+	}))
+}
 
-	n, err := f.Writer.WriteRows(writeCtx, rows)
-	if err != nil {
-		f.logger().Error("flush failed", "err", err, "attempted_rows", len(rows))
-		return
+// settle asks the server about the unanswered write. Writing its interval
+// again unasked could store every address in it twice.
+func (f *Flusher) settle(ctx context.Context) (landed bool, err error) {
+	ctx, cancel := context.WithTimeout(ctx, flushTimeout)
+	defer cancel()
+	return f.Writer.Landed(ctx, f.doubt.tx)
+}
+
+// failed says that snapshots are not written, and returns where the next
+// flush starts: at since, or later for the ones that will be gone from the
+// store by then. Those are lost, and counted as that.
+func (f *Flusher) failed(snapshots []ratestore.Snapshot, since, now time.Time, last bool, err error) time.Time {
+	lost := snapshots
+	if !last {
+		keepFrom := since
+		if f.StoreKeeps > 0 {
+			// The next try is an interval away and may be decided a
+			// timeout later.
+			keepFrom = later(since, now.Add(f.Interval+flushTimeout-f.StoreKeeps))
+		}
+		lost = snapshots[:sort.Search(len(snapshots), func(i int) bool { return !snapshots[i].LastSeen.Before(keepFrom) })]
+		since = keepFrom
 	}
-	f.logger().Info("flush complete", "rows", n)
+	n := len(f.Pause.outside(lost))
+	if n > 0 {
+		f.Writer.GaveUp(n)
+	}
+	f.logger().Error("flush failed", "err", err, "attempted_rows", len(snapshots), "lost", n)
+	return since
+}
+
+func later(a, b time.Time) time.Time {
+	if b.After(a) {
+		return b
+	}
+	return a
 }
 
 func (f *Flusher) logger() *slog.Logger {

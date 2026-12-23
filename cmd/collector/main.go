@@ -333,6 +333,8 @@ func main() {
 		IPMode:    cfg.Privacy.IPMode(),
 		IPHashKey: cfg.Privacy.HashKey(),
 		Pause:     pause,
+
+		StoreKeeps: cfg.Cache.TTL(),
 	}
 	// Said out loud at startup, because it decides what personal data
 	// this process writes and it is the one setting nobody will

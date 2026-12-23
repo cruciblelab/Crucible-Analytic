@@ -38,6 +38,9 @@ func (w *fakeWriter) WriteRows(ctx context.Context, rows []Row) (int64, error) {
 	return int64(len(rows)), nil
 }
 
+func (w *fakeWriter) Landed(context.Context, int64) (bool, error) { return false, nil }
+func (w *fakeWriter) GaveUp(int)                                  {}
+
 // contextsSeen returns ctx.Err() as it was on entry to each call.
 func (w *fakeWriter) contextsSeen() []error {
 	w.mu.Lock()
@@ -362,10 +365,8 @@ func TestSetKnownBotASNsIsSafeAlongsideReads(t *testing.T) {
 // this flusher was identical, line for line.
 //
 // It matters more here than there. The collector sees every request,
-// not only the ones that ran JavaScript; and Run advances lastFlush
-// whether the write succeeded or not, while Snapshot selects by
-// lastSeen rather than draining. So a write killed mid-flight is a
-// window nothing retries.
+// not only the ones that ran JavaScript. A write killed mid-flight leaves
+// its interval to the last flush, which has five seconds for everything.
 //
 // # What this measures, and what it does not
 //
@@ -398,9 +399,8 @@ func TestAFlushAlreadyGoingOutIsNotAbandonedOnShutdown(t *testing.T) {
 	}
 	if seen[0] != nil {
 		t.Errorf("the writer was handed an already-cancelled context (%v).\n"+
-			"pgx aborts on that, and these rows are a window nothing retries: Run "+
-			"advances lastFlush whether the write succeeded or not, and Snapshot "+
-			"selects by lastSeen rather than draining.", seen[0])
+			"pgx aborts on that, and this is the last flush: nothing comes after it "+
+			"to write these rows.", seen[0])
 	}
 	if len(writer.calls) != 1 || len(writer.calls[0]) == 0 {
 		t.Errorf("no rows reached the writer, so the assertion above passed on an "+

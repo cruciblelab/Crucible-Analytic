@@ -3,13 +3,10 @@
 package rowcopy
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"math"
-	"net"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -110,68 +107,14 @@ func TestAFailureThatIsNotAboutTheRowsIsReturned(t *testing.T) {
 	}
 }
 
-// cuttingProxy stands between the client and the real server and cuts the
-// connection around COMMIT: after the server has carried it out and
-// before the client hears so, or before the server sees it.
-func cuttingProxy(t *testing.T, afterCommit bool) *pgxpool.Pool {
+// throughGate is a pool whose first COMMIT is cut at where.
+func throughGate(t *testing.T, where int32) *pgxpool.Pool {
 	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { ln.Close() })
-	go func() {
-		for {
-			client, err := ln.Accept()
-			if err != nil {
-				return
-			}
-			server, err := net.Dial("tcp", "127.0.0.1:5432")
-			if err != nil {
-				client.Close()
-				return
-			}
-			var committing atomic.Bool
-			go func() {
-				defer client.Close()
-				buf := make([]byte, 64<<10)
-				for {
-					n, err := server.Read(buf)
-					if committing.Load() {
-						return // the answer to COMMIT, never delivered
-					}
-					if n > 0 {
-						client.Write(buf[:n])
-					}
-					if err != nil {
-						return
-					}
-				}
-			}()
-			go func() {
-				defer server.Close()
-				buf := make([]byte, 64<<10)
-				for {
-					n, err := client.Read(buf)
-					if bytes.Contains(buf[:n], []byte("commit\x00")) {
-						committing.Store(true)
-						if !afterCommit {
-							client.Close()
-							return
-						}
-					}
-					if n > 0 {
-						server.Write(buf[:n])
-					}
-					if err != nil {
-						return
-					}
-				}
-			}()
-		}
-	}()
-	pool, err := resources.Open(context.Background(),
-		"postgres://beacon_writer:beacon_writer@"+ln.Addr().String()+"/analytics?sslmode=disable")
+	gate := testdb.NewGate(t)
+	gate.CutNextCommit(where)
+	dsn := gate.DSN(testdb.Beacon)
+	gate.Open()
+	pool, err := resources.Open(context.Background(), dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,18 +130,18 @@ func cuttingProxy(t *testing.T, afterCommit bool) *pgxpool.Pool {
 // in it, and not writing it again after the second loses it.
 func TestALostCommitAnswerIsInDoubtAndTheServerSettlesIt(t *testing.T) {
 	for _, tc := range []struct {
-		name        string
-		afterCommit bool
-		rows        int
+		name string
+		cut  int32
+		rows int
 	}{
-		{"the server had committed", true, 2},
-		{"the server never saw the commit", false, 0},
+		{"the server had committed", testdb.AfterCommit, 2},
+		{"the server never saw the commit", testdb.BeforeCommit, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			const site = "rowcopy-indoubt"
 			testdb.CleanSite(t, testdb.Admin(t), site)
 
-			_, err := write(context.Background(), cuttingProxy(t, tc.afterCommit), site, make([]event, 2))
+			_, err := write(context.Background(), throughGate(t, tc.cut), site, make([]event, 2))
 			var doubt *InDoubt
 			if !errors.As(err, &doubt) {
 				t.Fatalf("err = %v, want *InDoubt", err)
@@ -215,12 +158,22 @@ func TestALostCommitAnswerIsInDoubtAndTheServerSettlesIt(t *testing.T) {
 					t.Fatalf("nobody could say: %v", err)
 				}
 			}
-			if landed != tc.afterCommit {
-				t.Errorf("Landed = %v, want %v", landed, tc.afterCommit)
+			if want := tc.cut == testdb.AfterCommit; landed != want {
+				t.Errorf("Landed = %v, want %v", landed, want)
 			}
 			if n := stored(t, site); n != tc.rows {
 				t.Errorf("%d rows in the table, want %d", n, tc.rows)
 			}
 		})
+	}
+}
+
+// A server restored from before the transaction has not got its rows. It
+// answers with an error, and taken for "not yet" that would hold the
+// batch for ever.
+func TestATransactionTheServerNeverHadDidNotLand(t *testing.T) {
+	landed, err := Landed(context.Background(), testdb.Pool(t, testdb.Beacon), 1<<40+1000)
+	if err != nil || landed {
+		t.Errorf("Landed = %v, %v; want a plain no", landed, err)
 	}
 }

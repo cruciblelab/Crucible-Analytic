@@ -49,9 +49,8 @@ var periodicLoops = map[string]string{
 		"list exists for. flush detaches from cancellation and bounds itself; see " +
 		"TestAWriteAlreadyGoingOutIsNotAbandonedOnShutdown and the wedged-database " +
 		"test beside it",
-	"internal/storage/flusher.go:Run": "the same, and worse: Run advances lastFlush " +
-		"whether the write succeeded or not and Snapshot selects by lastSeen rather " +
-		"than draining, so a killed write is a window nothing retries. flushOnce " +
+	"internal/storage/flusher.go:Run": "the same: a write killed on the way out " +
+		"would leave its rows to the last flush, which nothing comes after. flushOnce " +
 		"detaches; see TestAFlushAlreadyGoingOutIsNotAbandonedOnShutdown",
 
 	"internal/settings/live.go:Run": "a read. A cancelled refresh keeps the last known " +

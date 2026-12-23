@@ -31,6 +31,8 @@ var listeningPackages = map[string]string{
 	"internal/panel/web": "the customer's web interface",
 	"internal/proxy": "passthrough mode - the collector's default, and " +
 		"the only listener in this repository that is not an http.Server",
+	"internal/testdb": "the gate a test takes the database away with - behind the " +
+		"integration build tag, so in no binary anybody runs",
 }
 
 // ownAcceptLoop lists the packages that run their own Accept loop
@@ -46,6 +48,8 @@ var ownAcceptLoop = map[string]string{
 	"internal/proxy": "reads the ClientHello for the fingerprint and " +
 		"splices bytes without decrypting them, so there is no request " +
 		"for net/http to parse and no http.Server to inherit from",
+	"internal/testdb": "test support behind the integration build tag; its one client " +
+		"is the test, and a panic in it should end that test",
 }
 
 // sourceRoots are the trees walked. Test files are skipped: a test may
