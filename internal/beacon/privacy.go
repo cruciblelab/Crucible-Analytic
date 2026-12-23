@@ -5,12 +5,14 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"html/template"
+	"log/slog"
 	"net/http"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/cruciblelab/crucible-analytic/internal/logging"
 	"github.com/cruciblelab/crucible-analytic/internal/privacy"
 )
 
@@ -280,7 +282,9 @@ func (s *Server) handlePrivacyJSON(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if _, err := w.Write(append(body, '\n')); err != nil {
-		s.logger().Warn("beacon: writing the privacy notice", "err", err)
+		if s.lines.Allow(s.logger(), slog.LevelWarn, logging.CategoryApp, "beacon: writing the privacy notice") {
+			s.logger().Warn("beacon: writing the privacy notice", "err", err)
+		}
 	}
 }
 
@@ -317,7 +321,9 @@ func (s *Server) handlePrivacyPage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'")
 
 	if err := privacyPage.Execute(w, s.privacyNotice()); err != nil {
-		s.logger().Warn("beacon: rendering the privacy page", "err", err)
+		if s.lines.Allow(s.logger(), slog.LevelWarn, logging.CategoryApp, "beacon: rendering the privacy page") {
+			s.logger().Warn("beacon: rendering the privacy page", "err", err)
+		}
 	}
 }
 

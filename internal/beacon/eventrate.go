@@ -1,11 +1,13 @@
 package beacon
 
 import (
+	"log/slog"
 	"net/netip"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/cruciblelab/crucible-analytic/internal/logging"
 	"github.com/cruciblelab/crucible-analytic/internal/privacy"
 	"github.com/cruciblelab/crucible-analytic/internal/ratestore"
 )
@@ -178,10 +180,11 @@ func (s *Server) judgeRate(ip netip.Addr, now time.Time) rateAction {
 		return rateFine
 	}
 	action, started := s.rates.record(ip, now, s.EventRate)
-	if started {
+	if started && s.lines.Allow(s.logger(), slog.LevelWarn, logging.CategoryApp, "beacon: event rate") {
 		// Once per flood, not per event, and the masked network rather
 		// than the address: this line goes to a log file, and the address
-		// is the one thing the table exists not to write down.
+		// is the one thing the table exists not to write down. Bounded
+		// besides, because one sender may have many addresses.
 		s.logger().Warn("beacon: an address is over the event rate's drop threshold; its events are not written until it slows",
 			"network", privacy.MaskIP(ip, privacy.IPMasked).String(),
 			"drop_burst", s.EventRate.DropBurst, "drop_per_minute", s.EventRate.DropPerMinute)

@@ -145,7 +145,7 @@ func TestPanicInSpliceGoroutineIsContainedAndDoesNotDeadlock(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		pipeConns(slog.New(slog.DiscardHandler), client, proxySide, backendConn)
+		(&Server{Logger: slog.New(slog.DiscardHandler)}).pipeConns(client, proxySide, backendConn)
 	}()
 
 	select {

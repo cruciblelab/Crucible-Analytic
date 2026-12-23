@@ -169,9 +169,66 @@ func TestTheHTTPErrorLogIsBoundedByKind(t *testing.T) {
 			handshakes++
 		case strings.HasPrefix(msg, "http: panic"):
 			panics++
+			if m["level"] != "ERROR" {
+				t.Errorf("a panic was written at %v", m["level"])
+			}
 		}
 	}
 	if handshakes != BoundedLines || panics != 1 {
 		t.Errorf("%d handshake lines and %d panic lines, want %d and 1", handshakes, panics, BoundedLines)
+	}
+}
+
+// The panel's logger: a repeated warning or error is bounded under its
+// own message, what is not a complaint is left alone, and the lines of an
+// operation - a logger with attributes of its own - are all written.
+func TestByMessageBoundsComplaintsAndLeavesAnOperationsLinesAlone(t *testing.T) {
+	out := &lineBuffer{}
+	b := &Bounded{Window: 100 * time.Millisecond}
+	l := b.ByMessage(slog.New(slog.NewJSONHandler(out, nil)))
+	const each = 50
+	for range each {
+		l.Error("one", In(CategoryAuth))
+		l.Warn("two")
+		l.Info("three")
+		l.With("operation", 7).Warn("four")
+	}
+	time.Sleep(200 * time.Millisecond)
+
+	got := map[string]int{}
+	for _, m := range out.lines(t) {
+		if kind, ok := m["kind"].(string); ok {
+			got["count of "+kind] += int(m["suppressed"].(float64))
+			if want := map[string]any{"one": string(CategoryAuth), "two": string(CategoryApp)}[kind]; m[CategoryKey] != want {
+				t.Errorf("the count of %q is in %v, want its own category %v", kind, m[CategoryKey], want)
+			}
+			continue
+		}
+		got[m["msg"].(string)]++
+	}
+	for what, want := range map[string]int{
+		"one": BoundedLines, "count of one": each - BoundedLines,
+		"two": BoundedLines, "count of two": each - BoundedLines,
+		"three": each, "four": each,
+	} {
+		if got[what] != want {
+			t.Errorf("%s: %d, want %d", what, got[what], want)
+		}
+	}
+}
+
+// What a client chose is cut well below what a line may hold.
+func TestAClaimedValueIsShort(t *testing.T) {
+	long := strings.Repeat("x", 5000)
+	for name, attrs := range map[string][]any{
+		"Trust":    Trust(CategorySecurity, long, VerdictRejected, "r"),
+		"Attempt":  Attempt(long, VerdictRejected, "r", "p"),
+		"Rejected": Rejected(long, "r"),
+	} {
+		for _, a := range attrs {
+			if a := a.(slog.Attr); a.Key == KeyClaim && len(a.Value.String()) > maxClaimedLen+len("…") {
+				t.Errorf("%s writes %d bytes of a claim", name, len(a.Value.String()))
+			}
+		}
 	}
 }

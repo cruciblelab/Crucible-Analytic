@@ -33,6 +33,7 @@ import (
 	"github.com/cruciblelab/crucible-analytic/internal/asnlookup"
 	"github.com/cruciblelab/crucible-analytic/internal/ja4"
 	"github.com/cruciblelab/crucible-analytic/internal/limiter"
+	"github.com/cruciblelab/crucible-analytic/internal/logging"
 	"github.com/cruciblelab/crucible-analytic/internal/ratestore"
 	"github.com/cruciblelab/crucible-analytic/internal/verdict"
 )
@@ -105,6 +106,9 @@ type Server struct {
 	// shutdownGrace is ShutdownGrace unless a test set it: a test cannot
 	// spend ten real seconds proving that ten seconds are given.
 	shutdownGrace time.Duration
+
+	// lines bounds the log lines a connection or a request can cause.
+	lines logging.Bounded
 }
 
 // Timeout defaults for the front-facing HTTP server. Generous rather than
@@ -182,7 +186,7 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 		MaxIdleConnsPerHost: 100,
 		IdleConnTimeout:     90 * time.Second,
 	}
-	reverseProxy.ErrorLog = slog.NewLogLogger(s.logger().Handler(), slog.LevelWarn)
+	reverseProxy.ErrorLog = s.lines.HTTPErrorLog(s.logger(), slog.LevelWarn)
 
 	tlsConfig := &tls.Config{
 		Certificates: []tls.Certificate{cert},
@@ -231,6 +235,9 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 		ConnContext:       connectFingerprintContext,
 		ReadHeaderTimeout: orDefault(s.ReadHeaderTimeout, defaultReadHeaderTimeout),
 		IdleTimeout:       orDefault(s.IdleTimeout, defaultIdleTimeout),
+		// INFO: what lands here is mostly every scanner that speaks
+		// something other than TLS to a public port.
+		ErrorLog: s.lines.HTTPErrorLog(s.logger(), slog.LevelInfo),
 	}
 
 	s.logger().Info("fullproxy listening", "addr", ln.Addr().String(), "backend", backendURL.String())
@@ -287,7 +294,9 @@ func (s *Server) captureFingerprint(hello *tls.ClientHelloInfo) {
 
 	ch, err := ja4.ParseClientHelloFromRecords(raw)
 	if err != nil {
-		s.logger().Debug("fullproxy: could not fingerprint ClientHello", "err", err)
+		if s.lines.Allow(s.logger(), slog.LevelDebug, logging.CategoryApp, "fullproxy: could not fingerprint ClientHello") {
+			s.logger().Debug("fullproxy: could not fingerprint ClientHello", "err", err)
+		}
 		return
 	}
 	sc.setFingerprint(ja4.Fingerprint(ch))

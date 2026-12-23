@@ -73,7 +73,7 @@ const (
 func Trust(category Category, claim, verdict, reason string) []any {
 	return []any{
 		In(category),
-		slog.String(KeyClaim, SanitizeValue(claim)),
+		slog.String(KeyClaim, Claimed(claim)),
 		slog.String(KeyVerdict, verdict),
 		slog.String(KeyReason, SanitizeValue(reason)),
 	}
@@ -92,7 +92,7 @@ func Trust(category Category, claim, verdict, reason string) []any {
 func Attempt(identity, verdict, reason string, peer string) []any {
 	return []any{
 		In(CategoryAuth),
-		slog.String(KeyClaim, SanitizeValue(identity)),
+		slog.String(KeyClaim, Claimed(identity)),
 		slog.String(KeyVerdict, verdict),
 		slog.String(KeyReason, SanitizeValue(reason)),
 		slog.String(KeyPeer, SanitizeValue(peer)),
@@ -107,7 +107,7 @@ func Attempt(identity, verdict, reason string, peer string) []any {
 func Rejected(what, reason string) []any {
 	return []any{
 		In(CategoryRejected),
-		slog.String(KeyClaim, SanitizeValue(what)),
+		slog.String(KeyClaim, Claimed(what)),
 		slog.String(KeyVerdict, VerdictRejected),
 		slog.String(KeyReason, SanitizeValue(reason)),
 	}

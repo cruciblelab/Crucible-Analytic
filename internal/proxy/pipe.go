@@ -2,7 +2,6 @@ package proxy
 
 import (
 	"io"
-	"log/slog"
 	"net"
 	"sync"
 )
@@ -17,19 +16,19 @@ import (
 // deferred before it so the count still drops on a panic - otherwise a
 // contained panic would leave wg.Wait blocked forever and leak the
 // connection it was supposed to save.
-func pipeConns(logger *slog.Logger, client net.Conn, clientReader io.Reader, backend net.Conn) {
+func (s *Server) pipeConns(client net.Conn, clientReader io.Reader, backend net.Conn) {
 	var wg sync.WaitGroup
 	wg.Add(2)
 
 	go func() {
 		defer wg.Done()
-		defer recoverConn(logger, "pipeConns: client to backend")
+		defer s.recoverConn("pipeConns: client to backend")
 		io.Copy(backend, clientReader)
 		closeWrite(backend)
 	}()
 	go func() {
 		defer wg.Done()
-		defer recoverConn(logger, "pipeConns: backend to client")
+		defer s.recoverConn("pipeConns: backend to client")
 		io.Copy(client, backend)
 		closeWrite(client)
 	}()

@@ -69,6 +69,17 @@ func SanitizeValue(s string) string {
 	return truncateRunes(textsafe.Storable(s), maxValueLen)
 }
 
+// maxClaimedLen bounds a value whoever sent the request chose. Longer
+// than any real site name, address list or path worth reading, and short
+// enough that a refused request cannot make its own log line expensive.
+const maxClaimedLen = 200
+
+// Claimed is SanitizeValue for a value taken straight from a request: a
+// claim, a path, a method.
+func Claimed(s string) string {
+	return truncateRunes(textsafe.Storable(s), maxClaimedLen)
+}
+
 func truncateRunes(s string, max int) string {
 	if len(s) <= max { // bytes >= runes, so this is a cheap fast path
 		return s

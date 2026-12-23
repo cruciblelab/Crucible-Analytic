@@ -14,6 +14,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/cruciblelab/crucible-analytic/internal/logging"
 )
 
 // lockedBuffer is a log sink the handler goroutine and the test can share.
@@ -350,5 +352,27 @@ func TestOnTimeoutCountsTheDeadlinesAnswersAndNothingElse(t *testing.T) {
 		<-r.Context().Done()
 	}, gone); n != 0 {
 		t.Errorf("a client that went away counted %d times as a deadline, want 0", n)
+	}
+}
+
+// With a slow database every request ends at the deadline, and how many
+// there are is the clients' choice. The log takes a few; the count, all.
+func TestAFloodOfLateRequestsIsCountedInFullAndLoggedInPart(t *testing.T) {
+	logs := &lockedBuffer{}
+	answer, timedOut := counting()
+	h := within(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		<-r.Context().Done()
+	}), 2*time.Millisecond, answer, logTo(logs))
+	const requests = 40
+	for range requests {
+		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/"+strings.Repeat("a", 5000), nil))
+	}
+	lines := logs.lines(t)
+	if len(lines) != logging.BoundedLines || *timedOut != requests {
+		t.Errorf("%d lines and a count of %d for %d requests, want %d lines and all of them counted",
+			len(lines), *timedOut, requests, logging.BoundedLines)
+	}
+	if n := len(lines[0]["path"].(string)); n > 300 {
+		t.Errorf("a path of %d bytes in the line", n)
 	}
 }

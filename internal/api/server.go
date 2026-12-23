@@ -14,6 +14,7 @@ import (
 
 	"github.com/cruciblelab/crucible-analytic/internal/acceptretry"
 	"github.com/cruciblelab/crucible-analytic/internal/deadline"
+	"github.com/cruciblelab/crucible-analytic/internal/logging"
 )
 
 // Querier is the read-only data access the handlers need. *Store
@@ -63,6 +64,9 @@ type Server struct {
 	// failed and pastDeadline are what Counters reports; see there.
 	failed       atomic.Uint64
 	pastDeadline atomic.Uint64
+
+	// lines bounds the log lines a request can cause.
+	lines logging.Bounded
 }
 
 // Counters is what this server counts for its heartbeat row: requests it
@@ -505,10 +509,14 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	switch ended := r.Context().Err(); {
 	case errors.Is(ended, context.DeadlineExceeded):
 	case errors.Is(ended, context.Canceled):
-		s.logger().Info("api: the client went away before the answer", "path", r.URL.Path, "err", err)
+		if s.lines.Allow(s.logger(), slog.LevelInfo, logging.CategoryApp, "api: the client went away before the answer") {
+			s.logger().Info("api: the client went away before the answer", "path", logging.Claimed(r.URL.Path), "err", err)
+		}
 	default:
 		s.failed.Add(1)
-		s.logger().Error("api: query failed", "path", r.URL.Path, "err", err)
+		if s.lines.Allow(s.logger(), slog.LevelError, logging.CategoryApp, "api: query failed") {
+			s.logger().Error("api: query failed", "path", logging.Claimed(r.URL.Path), "err", err)
+		}
 	}
 	writeError(w, http.StatusInternalServerError, "internal error")
 }
@@ -565,6 +573,7 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      writeTimeout,
 		IdleTimeout:       120 * time.Second,
+		ErrorLog:          s.lines.HTTPErrorLog(s.logger(), slog.LevelInfo),
 	}
 
 	s.logger().Info("analytics api listening", "addr", ln.Addr().String())

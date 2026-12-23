@@ -3,6 +3,8 @@ package proxy
 import (
 	"log/slog"
 	"runtime/debug"
+
+	"github.com/cruciblelab/crucible-analytic/internal/logging"
 )
 
 // recoverConn contains a panic to the one connection that caused it,
@@ -29,15 +31,18 @@ import (
 // this at the top of every goroutine they start, because recover() only
 // sees panics raised on its own goroutine - a recover in the connection
 // handler does nothing for the splice goroutines it spawns.
-func recoverConn(logger *slog.Logger, where string) {
+//
+// Loud, and bounded: whoever found the input that panics can send it as
+// often as they like, and a stack is the longest line there is.
+func (s *Server) recoverConn(where string) {
 	r := recover()
 	if r == nil {
 		return
 	}
-	if logger == nil {
-		logger = slog.Default()
+	if !s.lines.Allow(s.logger(), slog.LevelError, logging.CategoryApp, "proxy: panic in "+where) {
+		return
 	}
-	logger.Error("proxy: recovered from panic, dropping this connection only",
+	s.logger().Error("proxy: recovered from panic, dropping this connection only",
 		"where", where,
 		"panic", r,
 		"stack", string(debug.Stack()),

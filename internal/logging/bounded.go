@@ -111,6 +111,9 @@ func (b *Bounded) Allow(logger *slog.Logger, level slog.Level, category Category
 // itself it writes one per connection, with the visitor's address in it,
 // through the default logger. Kinds are the beginnings of net/http's own
 // messages, so a handshake flood does not hide a panic.
+//
+// A recovered panic is a defect of this program and not weather, so it is
+// an ERROR whatever level the rest is written at.
 func (b *Bounded) HTTPErrorLog(logger *slog.Logger, level slog.Level) *log.Logger {
 	return slog.NewLogLogger(&httpErrorHandler{Handler: logger.Handler(), logger: logger, bounded: b}, level)
 }
@@ -121,15 +124,21 @@ type httpErrorHandler struct {
 	bounded *Bounded
 }
 
+const httpPanicKind = "http: panic serving"
+
 // httpErrorKinds are the messages net/http and httputil begin a line with
 // that have to be counted apart. Anything else shares one kind.
 var httpErrorKinds = []string{
 	"http: TLS handshake error",
 	"http: proxy error",
-	"http: panic serving",
+	httpPanicKind,
 	"http: Accept error",
 	"httputil: ",
 }
+
+// Enabled leaves the question to Handle: the level is not known until the
+// message is read.
+func (h *httpErrorHandler) Enabled(context.Context, slog.Level) bool { return true }
 
 func (h *httpErrorHandler) Handle(ctx context.Context, r slog.Record) error {
 	kind := "http: other"
@@ -139,8 +148,48 @@ func (h *httpErrorHandler) Handle(ctx context.Context, r slog.Record) error {
 			break
 		}
 	}
+	if kind == httpPanicKind {
+		r.Level = slog.LevelError
+	}
 	if !h.bounded.Allow(h.logger, r.Level, CategoryApp, kind) {
 		return nil
+	}
+	return h.Handler.Handle(ctx, r)
+}
+
+// ByMessage is logger with its warnings and errors bounded, one kind for
+// each message. For a server where the lines a stranger can repeat are in
+// too many places to bound one at a time: the panel, whose every page
+// writes an ERROR while the database is away.
+//
+// The messages have to be constants of the code, as kinds do.
+//
+// A logger derived from it with With is not bounded. In the panel those
+// are the lines of one operation somebody signed in to start, and an
+// operation's trace with a line missing is worse than none.
+func (b *Bounded) ByMessage(logger *slog.Logger) *slog.Logger {
+	return slog.New(&byMessageHandler{Handler: logger.Handler(), logger: logger, bounded: b})
+}
+
+type byMessageHandler struct {
+	slog.Handler
+	logger  *slog.Logger
+	bounded *Bounded
+}
+
+func (h *byMessageHandler) Handle(ctx context.Context, r slog.Record) error {
+	if r.Level >= slog.LevelWarn {
+		category := CategoryApp
+		r.Attrs(func(a slog.Attr) bool {
+			if a.Key != CategoryKey {
+				return true
+			}
+			category = Category(a.Value.String())
+			return false
+		})
+		if !h.bounded.Allow(h.logger, r.Level, category, r.Message) {
+			return nil
+		}
 	}
 	return h.Handler.Handle(ctx, r)
 }

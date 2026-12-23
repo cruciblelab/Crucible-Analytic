@@ -231,6 +231,9 @@ type Server struct {
 
 	// rates is each address's event rate, in memory only (W2b).
 	rates eventRates
+
+	// lines bounds the log lines a request can cause.
+	lines logging.Bounded
 }
 
 func (s *Server) logger() *slog.Logger {
@@ -517,7 +520,9 @@ func (s *Server) handleEvent(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		// Only reachable if the system randomness source failed. Never
 		// fall back to an unsalted hash - see VisitorIDs.ID.
-		s.logger().Error("beacon: visitor id unavailable", "err", err)
+		if s.lines.Allow(s.logger(), slog.LevelError, logging.CategoryApp, "beacon: visitor id unavailable") {
+			s.logger().Error("beacon: visitor id unavailable", "err", err)
+		}
 		s.reject(w, rejectOther, http.StatusServiceUnavailable, "temporarily unavailable")
 		return
 	}
@@ -636,15 +641,29 @@ const (
 	rejectReasons
 )
 
+// rejectKinds names each reason's log lines for logging.Bounded. The
+// reason and not the message: a message can quote what the client sent,
+// and then the client would choose how many kinds there are.
+var rejectKinds = [rejectReasons]string{
+	rejectUnknownSite: "beacon: unknown site",
+	rejectMalformed:   "beacon: malformed event",
+	rejectInvalid:     "beacon: invalid event",
+	rejectOther:       "beacon: refused for another reason",
+}
+
 // reject refuses input and records why.
 //
 // The recording is the point of routing every refusal through one
 // helper: a refusal that returns a status without leaving a trace - in
 // rejected.log and in its reason's counter - makes "where did my data
-// go" unanswerable.
+// go" unanswerable. The counter takes every one; the log takes the first
+// few of a minute and how many there were, because whoever sends the
+// requests decides how many there are (logging.Bounded).
 func (s *Server) reject(w http.ResponseWriter, reason rejectReason, status int, message string) {
 	s.rejected[reason].Add(1)
-	s.logger().Warn("beacon: input refused", logging.Rejected(message, http.StatusText(status))...)
+	if s.lines.Allow(s.logger(), slog.LevelWarn, logging.CategoryRejected, rejectKinds[reason]) {
+		s.logger().Warn("beacon: input refused", logging.Rejected(message, http.StatusText(status))...)
+	}
 	writeError(w, status, message)
 }
 
@@ -658,10 +677,11 @@ func (s *Server) reject(w http.ResponseWriter, reason rejectReason, status int, 
 // site" has an answer.
 func (s *Server) rejectClaim(w http.ResponseWriter, r *http.Request, counted rejectReason, status int, claim, reason string) {
 	s.rejected[counted].Add(1)
-	peer := r.RemoteAddr
-	s.logger().Warn("beacon: identity claim refused",
-		append(logging.Trust(logging.CategorySecurity, claim, logging.VerdictRejected, reason),
-			slog.String(logging.KeyPeer, peer))...)
+	if s.lines.Allow(s.logger(), slog.LevelWarn, logging.CategorySecurity, rejectKinds[counted]) {
+		s.logger().Warn("beacon: identity claim refused",
+			append(logging.Trust(logging.CategorySecurity, claim, logging.VerdictRejected, reason),
+				slog.String(logging.KeyPeer, r.RemoteAddr))...)
+	}
 	writeError(w, status, reason)
 }
 
@@ -669,8 +689,9 @@ func (s *Server) rejectClaim(w http.ResponseWriter, r *http.Request, counted rej
 //
 // At debug level deliberately: in a correctly configured deployment
 // this never fires, and in a misconfigured one it fires on every single
-// request - which is exactly the diagnostic signal wanted, and exactly
-// the volume that must not be on by default.
+// request - which is exactly the diagnostic signal wanted, and must not
+// be on by default. The first few of a minute are written and the rest
+// counted, like every line a request can cause.
 //
 // It is the highest-value line in the whole security category. Sitting
 // behind Cloudflare with an empty trusted_proxies list makes every
@@ -691,6 +712,9 @@ func (s *Server) logForwardedClaim(r *http.Request) {
 	}
 	peer, _ := clientip.Peer(r.RemoteAddr)
 	if s.clientIP().Trusts(peer) {
+		return
+	}
+	if !s.lines.Allow(s.logger(), slog.LevelDebug, logging.CategorySecurity, "beacon: forwarding header ignored") {
 		return
 	}
 	s.logger().Debug("beacon: forwarding header ignored",
@@ -945,6 +969,7 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      15 * time.Second,
 		IdleTimeout:       60 * time.Second,
+		ErrorLog:          s.lines.HTTPErrorLog(s.logger(), slog.LevelInfo),
 	}
 
 	s.logger().Info("beacon listening", "addr", ln.Addr().String(), "path_prefix", s.pathPrefix(), "sites", len(s.Sites))

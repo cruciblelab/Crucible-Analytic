@@ -12,6 +12,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/cruciblelab/crucible-analytic/internal/logging"
 )
 
 // waitingStore answers Sites only after the request is over and the
@@ -110,6 +112,21 @@ func TestTheAPICountsFailuresAndDeadlinesApart(t *testing.T) {
 		}
 		if got := logs.levels(t); len(got) != 1 || got[0] != "ERROR api: query failed" {
 			t.Errorf("log = %q, want the one ERROR", got)
+		}
+	})
+
+	// A page left open while the database is away asks again and again.
+	t.Run("a query that keeps failing is counted each time and written a few times", func(t *testing.T) {
+		srv, logs := countingServer(t, &fakeStore{err: errors.New("the database is away")})
+		h := srv.Handler()
+		for range 40 {
+			h.ServeHTTP(httptest.NewRecorder(), sitesRequest(context.Background()))
+		}
+		if failed, _ := srv.Counters(); failed != 40 {
+			t.Errorf("counted %d of 40 failures", failed)
+		}
+		if got := logs.levels(t); len(got) != logging.BoundedLines {
+			t.Errorf("%d lines for 40 failures, want %d", len(got), logging.BoundedLines)
 		}
 	})
 

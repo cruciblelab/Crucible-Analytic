@@ -21,6 +21,7 @@ import (
 	"github.com/cruciblelab/crucible-analytic/internal/acceptretry"
 	"github.com/cruciblelab/crucible-analytic/internal/asnlookup"
 	"github.com/cruciblelab/crucible-analytic/internal/limiter"
+	"github.com/cruciblelab/crucible-analytic/internal/logging"
 	"github.com/cruciblelab/crucible-analytic/internal/ratestore"
 )
 
@@ -75,6 +76,9 @@ type Server struct {
 	// would be a setting nobody could reason about.
 	drainIdle    time.Duration
 	drainTimeout time.Duration
+
+	// lines bounds the log lines a connection can cause.
+	lines logging.Bounded
 }
 
 // ListenAndServe binds ListenAddr and serves until ctx is cancelled or a
@@ -196,11 +200,13 @@ func (s *Server) handleConn(stopping context.Context, t *tracked) {
 	// unwinding first and Close then still fires. See recover.go for why
 	// this exists at all.
 	defer conn.Close()
-	defer recoverConn(s.logger(), "handleConn")
+	defer s.recoverConn("handleConn")
 
 	remoteIP, ok := ipFromAddr(conn.RemoteAddr())
 	if !ok {
-		s.logger().Warn("proxy: could not parse remote address, dropping connection", "addr", conn.RemoteAddr().String())
+		if s.lines.Allow(s.logger(), slog.LevelWarn, logging.CategoryApp, "proxy: unparseable remote address") {
+			s.logger().Warn("proxy: could not parse remote address, dropping connection", "addr", conn.RemoteAddr().String())
+		}
 		return
 	}
 
@@ -282,7 +288,7 @@ func (s *Server) pipeToBackend(stopping context.Context, t *tracked, clientReade
 	}
 	backendConn, err := (&net.Dialer{Timeout: dialTimeout}).DialContext(stopping, "tcp", s.BackendAddr)
 	if err != nil {
-		if stopping.Err() == nil {
+		if stopping.Err() == nil && s.lines.Allow(s.logger(), slog.LevelWarn, logging.CategoryApp, "proxy: dial backend failed") {
 			s.logger().Warn("proxy: dial backend failed", "backend", s.BackendAddr, "err", err)
 		}
 		return
@@ -294,5 +300,5 @@ func (s *Server) pipeToBackend(stopping context.Context, t *tracked, clientReade
 	}
 	defer backendConn.Close()
 
-	pipeConns(s.logger(), t.client, clientReader, backendConn)
+	s.pipeConns(t.client, clientReader, backendConn)
 }

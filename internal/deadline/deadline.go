@@ -38,6 +38,8 @@ import (
 	"log/slog"
 	"net/http"
 	"time"
+
+	"github.com/cruciblelab/crucible-analytic/internal/logging"
 )
 
 // Margin is the part of a server's WriteTimeout kept back for writing
@@ -99,6 +101,9 @@ func Handler(h http.Handler, writeTimeout time.Duration, answer Answer, logger f
 // use one measured in milliseconds.
 func within(h http.Handler, limit time.Duration, answer Answer, logger func() *slog.Logger) http.Handler {
 	inner := http.TimeoutHandler(h, limit, answer.Body)
+	// With a slow database every request ends here, and the clients decide
+	// how many there are. OnTimeout still counts each one.
+	var lines logging.Bounded
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		started := time.Now()
 		// The same deadline TimeoutHandler sets for itself, made here so
@@ -120,13 +125,16 @@ func within(h http.Handler, limit time.Duration, answer Answer, logger func() *s
 			if answer.OnTimeout != nil {
 				answer.OnTimeout()
 			}
+			if !lines.Allow(logger(), slog.LevelWarn, logging.CategoryApp, "request past its deadline") {
+				return
+			}
 			path := r.URL.Path
 			if answer.LogPath != nil {
 				path = answer.LogPath(path)
 			}
 			logger().Warn("request ran past its deadline and was answered 503",
-				"method", r.Method,
-				"path", path,
+				"method", logging.Claimed(r.Method),
+				"path", logging.Claimed(path),
 				"deadline", limit.String(),
 				"elapsed_ms", time.Since(started).Milliseconds(),
 			)

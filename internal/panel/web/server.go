@@ -58,6 +58,8 @@ type Server struct {
 	// restartReadOverride replaces the store when drawing the restart
 	// section; see restartStatusReader. Tests only.
 	restartReadOverride restartReader
+	// lines bounds the warnings and errors a request can cause.
+	lines logging.Bounded
 	// ConfigPath is the panel's own config file, quoted back in the
 	// command the first-run page tells the installer to run.
 	ConfigPath string
@@ -277,21 +279,33 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 	s.sitesHandler(w, r, p)
 }
 
+// accessLinesPerMinute is the access log's bound: more than the people of
+// one panel make between them, and at the longest path it takes well under
+// a hundred megabytes a day from whoever does not sign in.
+const accessLinesPerMinute = 300
+
 // requestLog records one line per request, in the access category.
 //
 // Method, path and status only. No query string: it is where a
 // password-reset token or a search term would be, and an access log is
 // the file most likely to be copied into a support ticket.
+//
+// The first accessLinesPerMinute of a minute, then how many more there
+// were: requests nobody signed in for are in here too.
 func (s *Server) requestLog(next http.Handler) http.Handler {
+	lines := logging.Bounded{Lines: accessLinesPerMinute}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		started := time.Now()
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 		next.ServeHTTP(rec, r)
+		if !lines.Allow(s.unbounded(), slog.LevelInfo, logging.CategoryAccess, "panel request") {
+			return
+		}
 		s.logger().Info("panel request",
 			logging.In(logging.CategoryAccess),
-			"method", r.Method,
+			"method", logging.Claimed(r.Method),
 			// Never the raw path: some are credentials. See loggedPath.
-			"path", loggedPath(r.URL.Path),
+			"path", logging.Claimed(loggedPath(r.URL.Path)),
 			"status", rec.status,
 			"ms", time.Since(started).Milliseconds(),
 		)
@@ -308,7 +322,14 @@ func (s *Server) language(r *http.Request) *ui.Language {
 	return s.Renderer.Catalogs().Negotiate(r, s.Language)
 }
 
+// logger is where the pages write, with their warnings and errors bounded
+// per message: the sign-in page is anybody's to open, and while the
+// database is away each opening is an ERROR.
 func (s *Server) logger() *slog.Logger {
+	return s.lines.ByMessage(s.unbounded())
+}
+
+func (s *Server) unbounded() *slog.Logger {
 	if s.Logger != nil {
 		return s.Logger
 	}
@@ -370,7 +391,7 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 		ReadTimeout:       readTimeout,
 		WriteTimeout:      writeTimeout,
 		IdleTimeout:       idleTimeout,
-		ErrorLog:          slog.NewLogLogger(s.logger().Handler(), slog.LevelWarn),
+		ErrorLog:          s.lines.HTTPErrorLog(s.unbounded(), slog.LevelWarn),
 	}
 
 	errs := make(chan error, 1)
