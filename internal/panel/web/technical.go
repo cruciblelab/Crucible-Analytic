@@ -10,6 +10,7 @@ import (
 	"github.com/cruciblelab/crucible-analytic/internal/panel"
 	"github.com/cruciblelab/crucible-analytic/internal/panel/analytics"
 	"github.com/cruciblelab/crucible-analytic/internal/panel/ui"
+	"github.com/cruciblelab/crucible-analytic/internal/scoring"
 )
 
 // The developer-mode views that are not breakdowns.
@@ -203,20 +204,13 @@ func (s *Server) scoreSection(lang *ui.Language, f *ui.Formatter, dist analytics
 			Label: lang.Tf("pano.skor.aralik", strconv.Itoa(b.Min), strconv.Itoa(b.Max)),
 			Count: f.Number(int64(b.Addresses)),
 			Width: width,
-			// The threshold the collector itself scores against, so the
-			// colouring and the blocking agree about what a bot is.
-			Bot: b.Min >= botBandFrom,
+			// The cutoff the bot card counts from, so the picture and the
+			// number above it agree about what a bot is.
+			Bot: b.Min >= scoring.BotCutoff,
 		})
 	}
 	return view
 }
-
-// botBandFrom is where the histogram starts colouring bands as bot-like.
-//
-// 70 rather than a rounder number because that is scoring's own default
-// threshold. A chart that shaded a different line from the one the
-// collector acts on would be a chart that disagrees with the product.
-const botBandFrom = 70
 
 func (s *Server) crossoverSection(lang *ui.Language, f *ui.Formatter, siteID string,
 	cross analytics.Crossover, board analytics.Dashboard, presence sourcePresence,
