@@ -76,7 +76,31 @@ type Crossover struct {
 	// Keys is how this window's addresses are keyed, which decides
 	// whether the numbers above can be compared at all - see KeySpaces.
 	Keys KeySpaces
-	Err  error
+	// Compared is which part of the window the numbers above cover.
+	Compared Comparison
+	Err      error
+}
+
+// Comparison is the part of a window in which both sources were running.
+//
+// Every field is nil from an API older than this panel, which then draws
+// what it always drew.
+type Comparison struct {
+	// From is where the comparison starts, nil when one source wrote
+	// nothing in the window.
+	From *time.Time `json:"compared_from"`
+	// CollectorFirstSeen and BeaconFirstSeen are each source's first row
+	// inside the window.
+	CollectorFirstSeen *time.Time `json:"collector_first_seen"`
+	BeaconFirstSeen    *time.Time `json:"beacon_first_seen"`
+	// BeaconEverSeen is false for a site whose snippet never wrote a row.
+	BeaconEverSeen *bool `json:"beacon_ever_seen"`
+}
+
+// SnippetMissing reports that the beacon never wrote for the site, so
+// that no coverage was measured. An API that does not say is not a no.
+func (c Comparison) SnippetMissing() bool {
+	return c.BeaconEverSeen != nil && !*c.BeaconEverSeen
 }
 
 // KeySpaces is each source's join keys counted by which kind they are.
@@ -176,7 +200,10 @@ type AddressList struct {
 	Total  int
 	Limit  int
 	Offset int
-	Err    error
+	// Compared is which part of the window the silent list covers. The
+	// JS-bot list compares nothing and leaves it empty.
+	Compared Comparison
+	Err      error
 }
 
 // AddressListKind names which of the two lists to fetch.
@@ -323,6 +350,7 @@ func (c *Client) crossover(ctx context.Context, site string, from, to time.Time)
 			BeaconTokenised      int `json:"beacon_tokenised"`
 			BeaconNetworkOnly    int `json:"beacon_network_only"`
 		} `json:"key_spaces"`
+		Comparison
 	}
 	var out Crossover
 	if err := c.get(ctx, "/api/v1/sites/"+url.PathEscape(site)+"/crossover/summary",
@@ -338,6 +366,7 @@ func (c *Client) crossover(ctx context.Context, site string, from, to time.Time)
 		BeaconTokenised:      body.KeySpaces.BeaconTokenised,
 		BeaconNetworkOnly:    body.KeySpaces.BeaconNetworkOnly,
 	}
+	out.Compared = body.Comparison
 	for _, b := range body.Bands {
 		out.Bands = append(out.Bands, CoverageBand{
 			Min: b.Min, Max: b.Max, Addresses: b.IPsSeen, RanJS: b.IPsRanJS,
@@ -372,6 +401,19 @@ func (c *Client) addressList(ctx context.Context, site string, req TechnicalRequ
 		from, to, q, &env); err != nil {
 		out.Err = err
 		return out
+	}
+	for name, into := range map[string]any{
+		"compared_from":        &out.Compared.From,
+		"collector_first_seen": &out.Compared.CollectorFirstSeen,
+		"beacon_first_seen":    &out.Compared.BeaconFirstSeen,
+		"beacon_ever_seen":     &out.Compared.BeaconEverSeen,
+	} {
+		if raw, ok := env[name]; ok {
+			if err := json.Unmarshal(raw, into); err != nil {
+				out.Err = fmt.Errorf("%w: %s is not the expected shape: %v", ErrUnavailable, name, err)
+				return out
+			}
+		}
 	}
 	if raw, ok := env["total"]; ok {
 		if err := json.Unmarshal(raw, &out.Total); err != nil {

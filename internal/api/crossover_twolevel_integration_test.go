@@ -67,7 +67,7 @@ func TestStore_RealTimescaleDB_ATokenSeenAsTwoNetworksIsOneSilentAddress(t *test
 	store := newTestStoreWithJA4(t, "", twoNetworkRows(site, base))
 	from, to := base.Add(-time.Minute), base.Add(time.Hour)
 
-	silent, total, err := store.SilentIPs(context.Background(), site, from, to, 50, 0)
+	silent, total, _, err := store.SilentIPs(context.Background(), site, from, to, 50, 0)
 	if err != nil {
 		t.Fatalf("SilentIPs: %v", err)
 	}
@@ -213,7 +213,7 @@ func TestStore_RealTimescaleDB_EveryRowOfACrossoverPageCarriesItsOwnDetails(t *t
 	}
 
 	for page := range 3 {
-		rows, total, err := store.SilentIPs(context.Background(), site, from, to, 1, page)
+		rows, total, _, err := store.SilentIPs(context.Background(), site, from, to, 1, page)
 		if err != nil {
 			t.Fatalf("SilentIPs page %d: %v", page+1, err)
 		}
@@ -239,7 +239,7 @@ func TestStore_RealTimescaleDB_EveryRowOfACrossoverPageCarriesItsOwnDetails(t *t
 	// see: a detail pass that fetched the first row's networks and
 	// stopped would answer every one-row page correctly and leave rows
 	// two and three of this one blank.
-	all, total, err := store.SilentIPs(context.Background(), site, from, to, 3, 0)
+	all, total, _, err := store.SilentIPs(context.Background(), site, from, to, 3, 0)
 	if err != nil {
 		t.Fatalf("SilentIPs whole page: %v", err)
 	}
@@ -264,7 +264,7 @@ func TestStore_RealTimescaleDB_EveryRowOfACrossoverPageCarriesItsOwnDetails(t *t
 
 	// Past the end: no rows, and no total to report for a page that does
 	// not exist - the boundary the window function has no row to carry.
-	rows, total, err := store.SilentIPs(context.Background(), site, from, to, 1, 99)
+	rows, total, _, err := store.SilentIPs(context.Background(), site, from, to, 1, 99)
 	if err != nil {
 		t.Fatalf("SilentIPs past the end: %v", err)
 	}
@@ -309,7 +309,7 @@ func TestStore_RealTimescaleDB_ACrossoverPagesDetailsStayOnItsOwnSite(t *testing
 	})
 
 	from, to := base.Add(-time.Minute), base.Add(time.Hour)
-	silent, total, err := store.SilentIPs(context.Background(), mine, from, to, 50, 0)
+	silent, total, _, err := store.SilentIPs(context.Background(), mine, from, to, 50, 0)
 	if err != nil {
 		t.Fatalf("SilentIPs: %v", err)
 	}

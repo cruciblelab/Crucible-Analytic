@@ -110,7 +110,7 @@ func TestStore_RealTimescaleDB_TheReportedFingerprintIsTheOneThatWasFlagged(t *t
 	}
 	checkRepresentative(t, "TopIPs", top[0].IsKnownBotJA4, top[0].JA4, top[0].JA4Count, flagged)
 
-	silent, _, err := store.SilentIPs(ctx, "site-mixed", from, to, 10, 0)
+	silent, _, _, err := store.SilentIPs(ctx, "site-mixed", from, to, 10, 0)
 	if err != nil {
 		t.Fatalf("SilentIPs: %v", err)
 	}

@@ -534,3 +534,21 @@ func TestTheKeySpaceVerdictsSeparateASeamFromAMisconfiguration(t *testing.T) {
 		})
 	}
 }
+
+// An API older than this panel says nothing about where the comparison
+// starts. That is not the same as saying the snippet was never installed,
+// which would empty the section on every deployment mid-upgrade.
+func TestAnApiThatDoesNotSayWhereTheComparisonStartsIsNotANo(t *testing.T) {
+	from, to := window()
+	c := clientFor(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"ips_seen":10,"ips_ran_js":4,"total":1,"ips":[{"ip":"203.0.113.1"}]}`))
+	}))
+	got := c.FetchTechnical(context.Background(), "s", from, to,
+		TechnicalRequest{Crossover: true, List: ListSilent})
+	if got.Crossover.Err != nil || got.List.Err != nil {
+		t.Fatalf("crossover: %v, list: %v", got.Crossover.Err, got.List.Err)
+	}
+	if got.Crossover.Compared.SnippetMissing() || got.List.Compared.SnippetMissing() {
+		t.Error("an answer without beacon_ever_seen reads as a snippet that was never installed")
+	}
+}

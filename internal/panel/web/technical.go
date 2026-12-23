@@ -80,6 +80,9 @@ type crossoverView struct {
 	// consistent" would be one more thing to read on every page whose
 	// keys always are.
 	KeyNotice string
+	// Since says where the comparison starts when that is not the start of
+	// the period - see comparisonStart. Above the numbers like KeyNotice.
+	Since     string
 	Bands     []coverageBandView
 	SilentURL string
 	BotsURL   string
@@ -112,8 +115,12 @@ type addressPage struct {
 	From     time.Time
 	To       time.Time
 	Notice   string
-	Empty    emptiness
-	Text     string
+	// Since is crossoverView.Since for the rows behind that section's
+	// "silent" number, or that every address is here because the site has
+	// no snippet.
+	Since string
+	Empty emptiness
+	Text  string
 	// ShowsClient is whether to draw the browser/OS columns, which only
 	// the JS-bot list has: a silent address ran no JavaScript, so nothing
 	// ever reported one. Drawing the columns empty would suggest the
@@ -161,10 +168,10 @@ func addressListPath(siteID string, kind analytics.AddressListKind) string {
 // technicalSections builds the histogram and the coverage summary.
 func (s *Server) technicalSections(lang *ui.Language, f *ui.Formatter, siteID string,
 	tech analytics.Technical, board analytics.Dashboard, presence sourcePresence,
-	days int) (scoreView, crossoverView) {
+	days int, from time.Time) (scoreView, crossoverView) {
 
 	return s.scoreSection(lang, f, tech.Scores, board, presence),
-		s.crossoverSection(lang, f, siteID, tech.Crossover, board, presence, days)
+		s.crossoverSection(lang, f, siteID, tech.Crossover, board, presence, days, from)
 }
 
 func (s *Server) scoreSection(lang *ui.Language, f *ui.Formatter, dist analytics.ScoreDistribution,
@@ -214,7 +221,7 @@ func (s *Server) scoreSection(lang *ui.Language, f *ui.Formatter, dist analytics
 
 func (s *Server) crossoverSection(lang *ui.Language, f *ui.Formatter, siteID string,
 	cross analytics.Crossover, board analytics.Dashboard, presence sourcePresence,
-	days int) crossoverView {
+	days int, from time.Time) crossoverView {
 
 	var view crossoverView
 
@@ -224,6 +231,20 @@ func (s *Server) crossoverSection(lang *ui.Language, f *ui.Formatter, siteID str
 		return view
 	}
 
+	period := "?gun=" + strconv.Itoa(days)
+
+	// Traffic and no snippet: 0% would be a statement about visitors
+	// nobody has asked.
+	if cross.Compared.SnippetMissing() {
+		view.Empty = neverInstalled
+		view.Text = lang.T("pano.bos." + string(neverInstalled) + "." + string(sourceBeacon))
+		// The addresses themselves were recorded, and this list is the
+		// only place the panel shows them.
+		view.SilentURL = addressListPath(siteID, analytics.ListSilent) + period
+		return view
+	}
+
+	view.Since = comparisonStart(lang, f, cross.Compared, from)
 	view.Seen = f.Number(int64(cross.Seen))
 	view.RanJS = f.Number(int64(cross.RanJS))
 	view.Silent = f.Number(int64(cross.Silent))
@@ -261,10 +282,23 @@ func (s *Server) crossoverSection(lang *ui.Language, f *ui.Formatter, siteID str
 		})
 	}
 
-	period := "?gun=" + strconv.Itoa(days)
 	view.SilentURL = addressListPath(siteID, analytics.ListSilent) + period
 	view.BotsURL = addressListPath(siteID, analytics.ListJSBots) + period
 	return view
+}
+
+// comparisonStart is the sentence for a comparison that covers less than
+// the period asked for: one of the two sources began later, and the
+// numbers start with it. Empty when they cover all of it.
+func comparisonStart(lang *ui.Language, f *ui.Formatter, c analytics.Comparison, from time.Time) string {
+	if c.From == nil || !c.From.After(from) {
+		return ""
+	}
+	key := "pano.kesisim.sonradan_trafik"
+	if c.BeaconFirstSeen != nil && c.BeaconFirstSeen.Equal(*c.From) {
+		key = "pano.kesisim.sonradan_beacon"
+	}
+	return lang.Tf(key, f.DateTime(*c.From))
 }
 
 // technicalEmptiness answers the same four-state question the cards and
@@ -386,6 +420,10 @@ func (s *Server) addressListData(ctx context.Context, lang *ui.Language, siteID 
 		Offset: (page - 1) * detailRows,
 	})
 	list := tech.List
+	data.Since = comparisonStart(lang, f, list.Compared, from)
+	if list.Compared.SnippetMissing() && len(list.Rows) > 0 {
+		data.Since = lang.T("pano.kesisim.kodsuz_liste")
+	}
 
 	switch {
 	case list.Err != nil:

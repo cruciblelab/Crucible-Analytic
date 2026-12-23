@@ -33,6 +33,9 @@ last time. */}}
 {{- if .Data.Total}}<span class="tumu-metin">{{.Data.Total}}</span>{{end}}
 </header>
 
+{{- if .Data.Since}}
+<p class="ipucu">{{.Data.Since}}</p>
+{{- end}}
 {{- if .Data.Empty}}
 <p class="kirilim-bos durum-{{.Data.Empty}}">{{.Data.Text}}</p>
 {{- else}}

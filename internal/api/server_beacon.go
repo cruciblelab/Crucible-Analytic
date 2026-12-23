@@ -40,7 +40,7 @@ type BeaconQuerier interface {
 // a glance which endpoints depend on the collector also running.
 type CrossoverQuerier interface {
 	CrossoverSummary(ctx context.Context, siteID string, from, to time.Time) (CrossoverSummary, error)
-	SilentIPs(ctx context.Context, siteID string, from, to time.Time, limit, offset int) ([]IPStat, int, error)
+	SilentIPs(ctx context.Context, siteID string, from, to time.Time, limit, offset int) ([]IPStat, int, Comparison, error)
 	JSBots(ctx context.Context, siteID string, from, to time.Time, limit, offset, botScoreMin int) ([]JSBot, int, error)
 }
 
@@ -368,12 +368,19 @@ func (s *Server) handleSilentIPs(w http.ResponseWriter, r *http.Request, site st
 	if !ok {
 		return
 	}
-	ips, total, err := s.Store.SilentIPs(r.Context(), site, p.from, p.to, p.limit, p.offset)
+	ips, total, compared, err := s.Store.SilentIPs(r.Context(), site, p.from, p.to, p.limit, p.offset)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, p.envelope(site, "ips", ips, total))
+	// The same four fields the summary carries, by the same names: the
+	// list is the rows behind its "silent" number.
+	body := p.envelope(site, "ips", ips, total)
+	body["compared_from"] = compared.ComparedFrom
+	body["collector_first_seen"] = compared.CollectorFirstSeen
+	body["beacon_first_seen"] = compared.BeaconFirstSeen
+	body["beacon_ever_seen"] = compared.BeaconEverSeen
+	writeJSON(w, http.StatusOK, body)
 }
 
 func (s *Server) handleJSBots(w http.ResponseWriter, r *http.Request, site string) {

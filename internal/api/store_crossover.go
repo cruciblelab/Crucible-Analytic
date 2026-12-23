@@ -74,6 +74,27 @@ type CrossoverSummary struct {
 	// KeySpaces says how this window's addresses are keyed, which is
 	// what decides whether the numbers above can be compared at all.
 	KeySpaces KeySpaces `json:"key_spaces"`
+
+	// Comparison says which part of [From, To) the numbers above cover.
+	Comparison
+}
+
+// Comparison is the part of a window in which both sources were running,
+// and when each of them began.
+type Comparison struct {
+	// ComparedFrom is where the comparison starts: the window's own start,
+	// or the first row of the source that began later. Null when one of
+	// the two wrote nothing in the window, so there is nothing to compare
+	// and the numbers cover all of it.
+	ComparedFrom *time.Time `json:"compared_from"`
+	// CollectorFirstSeen and BeaconFirstSeen are each source's first row
+	// inside the window, null when it has none there.
+	CollectorFirstSeen *time.Time `json:"collector_first_seen"`
+	BeaconFirstSeen    *time.Time `json:"beacon_first_seen"`
+	// BeaconEverSeen is false for a site the beacon has never written a
+	// row for, in this window or outside it: the snippet is not installed,
+	// and a coverage of zero is not a measurement of its visitors.
+	BeaconEverSeen bool `json:"beacon_ever_seen"`
 }
 
 // KeySpaces counts each source's join keys by which kind they are.
@@ -244,8 +265,70 @@ const pageDetails = `
 		  AND ip = ANY (SELECT unnest(ips) FROM page)
 		GROUP BY ` + joinKey
 
+// quietSpell is how long a source may have been silent across a window's
+// start and still count as having been running. A small site hears
+// nothing from midnight until somebody wakes up; a snippet that was tried
+// once in spring and installed last week was not running in between.
+const quietSpell = 24 * time.Hour
+
+// comparison finds the part of [from, to) in which both sources were
+// running, and returns where it starts.
+//
+// Without it a source that began halfway is compared over time it did
+// not exist for: a snippet added two days ago showed 6,7% coverage over
+// thirty days, and a collector newer than the snippet showed the earlier
+// visitors as having got past it, which the panel explains as a fault.
+//
+// # Why five probes and not two min(time)
+//
+// Each stops at the first row the (site_id, time DESC) index gives it, so
+// they cost the same on a year of rows as on a day - see BeaconActivity,
+// which measured this shape. ORDER BY is what makes them stop.
+func (s *Store) comparison(ctx context.Context, siteID string, from, to time.Time) (Comparison, time.Time, error) {
+	var (
+		out                           Comparison
+		collectorBefore, beaconBefore *time.Time
+	)
+	err := s.pool.QueryRow(ctx, `
+		SELECT (SELECT time FROM traffic_snapshots
+		         WHERE site_id = $1 AND time < $2 ORDER BY time DESC LIMIT 1),
+		       (SELECT time FROM traffic_snapshots
+		         WHERE site_id = $1 AND time >= $2 AND time < $3 ORDER BY time LIMIT 1),
+		       (SELECT time FROM beacon_events
+		         WHERE site_id = $1 AND time < $2 ORDER BY time DESC LIMIT 1),
+		       (SELECT time FROM beacon_events
+		         WHERE site_id = $1 AND time >= $2 AND time < $3 ORDER BY time LIMIT 1),
+		       (SELECT time FROM beacon_events
+		         WHERE site_id = $1 ORDER BY time DESC LIMIT 1) IS NOT NULL`,
+		siteID, from, to,
+	).Scan(&collectorBefore, &out.CollectorFirstSeen, &beaconBefore, &out.BeaconFirstSeen, &out.BeaconEverSeen)
+	if err != nil {
+		return Comparison{}, time.Time{}, fmt.Errorf("api: where the crossover starts: %w", err)
+	}
+	if out.CollectorFirstSeen == nil || out.BeaconFirstSeen == nil {
+		return out, from, nil
+	}
+
+	start := from
+	for _, source := range []struct{ before, first *time.Time }{
+		{collectorBefore, out.CollectorFirstSeen}, {beaconBefore, out.BeaconFirstSeen},
+	} {
+		running := source.before != nil && source.first.Sub(*source.before) < quietSpell
+		if !running && source.first.After(start) {
+			start = *source.first
+		}
+	}
+	out.ComparedFrom = &start
+	return out, start, nil
+}
+
 func (s *Store) CrossoverSummary(ctx context.Context, siteID string, from, to time.Time) (CrossoverSummary, error) {
 	out := CrossoverSummary{SiteID: siteID, From: from, To: to}
+	compared, start, err := s.comparison(ctx, siteID, from, to)
+	if err != nil {
+		return CrossoverSummary{}, err
+	}
+	out.Comparison = compared
 
 	// One row per IP each source saw, tagged with whether the other one
 	// saw it too. tokenised rides along on the grouping that is already
@@ -309,7 +392,7 @@ func (s *Store) CrossoverSummary(ctx context.Context, siteID string, from, to ti
 	// per column would have to stay aligned by convention, and a
 	// convention is what a decoder gets wrong.
 	var bandsJSON []byte
-	err := s.pool.QueryRow(ctx, joinedCTE+`
+	err = s.pool.QueryRow(ctx, joinedCTE+`
 		SELECT
 		    (SELECT count(*) FROM joined),
 		    (SELECT count(*) FROM joined WHERE ran_js),
@@ -324,7 +407,7 @@ func (s *Store) CrossoverSummary(ctx context.Context, siteID string, from, to ti
 		    (SELECT count(*) FROM beacon_ips WHERE NOT tokenised),
 		    (SELECT COALESCE(json_agg(json_build_array(band, seen, ran_js) ORDER BY band), '[]'::json)
 		       FROM bands)`,
-		siteID, from, to,
+		siteID, start, to,
 	).Scan(&out.IPsSeen, &out.IPsRanJS, &out.BeaconOnlyIPs,
 		&out.KeySpaces.CollectorTokenised, &out.KeySpaces.CollectorNetworkOnly,
 		&out.KeySpaces.BeaconTokenised, &out.KeySpaces.BeaconNetworkOnly, &bandsJSON)
@@ -371,7 +454,11 @@ func (s *Store) CrossoverSummary(ctx context.Context, siteID string, from, to ti
 // existing. Most of it is ordinary - feed readers, uptime checks, search
 // crawlers, and any visitor with JavaScript disabled - but a scraper
 // working through a site is here too, and nowhere else.
-func (s *Store) SilentIPs(ctx context.Context, siteID string, from, to time.Time, limit, offset int) ([]IPStat, int, error) {
+func (s *Store) SilentIPs(ctx context.Context, siteID string, from, to time.Time, limit, offset int) ([]IPStat, int, Comparison, error) {
+	compared, start, err := s.comparison(ctx, siteID, from, to)
+	if err != nil {
+		return nil, 0, Comparison{}, err
+	}
 	rows, err := s.pool.Query(ctx, `
 		WITH beacon_pairs AS (
 		    SELECT ip_hash, ip
@@ -415,10 +502,10 @@ func (s *Store) SilentIPs(ctx context.Context, siteID string, from, to time.Time
 		FROM page p
 		LEFT JOIN details d ON d.join_key = p.join_key
 		ORDER BY p.peak_score DESC, p.peak_rate DESC, p.ip`,
-		siteID, from, to, limit, offset,
+		siteID, start, to, limit, offset,
 	)
 	if err != nil {
-		return nil, 0, fmt.Errorf("api: silent ips: %w", err)
+		return nil, 0, Comparison{}, fmt.Errorf("api: silent ips: %w", err)
 	}
 	defer rows.Close()
 
@@ -432,13 +519,13 @@ func (s *Store) SilentIPs(ctx context.Context, siteID string, from, to time.Time
 		if err := rows.Scan(&ip, &stat.PeakScore, &stat.PeakRequestRate, &stat.Country, &stat.ASN,
 			&stat.ASNName, &stat.IsKnownBotJA4, &stat.IsKnownBotASN, &stat.JA4, &stat.JA4Count,
 			&stat.LastSeen, &stat.Snapshots, &total); err != nil {
-			return nil, 0, fmt.Errorf("api: scan silent ip: %w", err)
+			return nil, 0, Comparison{}, fmt.Errorf("api: scan silent ip: %w", err)
 		}
 		stat.IP = ip.String()
 		stat.JA4Label, _ = s.knownBots.Label(stat.JA4)
 		stats = append(stats, stat)
 	}
-	return stats, total, rows.Err()
+	return stats, total, compared, rows.Err()
 }
 
 // JSBot is one address that both executed JavaScript and looks

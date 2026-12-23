@@ -539,7 +539,7 @@ func (s *Server) dashboardData(ctx context.Context, lang *ui.Language,
 
 	if technical {
 		data.Technical = true
-		data.Scores, data.Crossover = s.technicalSections(lang, f, siteID, site.Technical, board, presence, days)
+		data.Scores, data.Crossover = s.technicalSections(lang, f, siteID, site.Technical, board, presence, days, from)
 	}
 	if shown.Empty() {
 		// Somebody turned everything off. Said in a sentence rather than

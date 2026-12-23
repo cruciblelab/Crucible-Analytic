@@ -455,6 +455,14 @@ func TestTheHistogramAndCrossoverDrawRealNumbers(t *testing.T) {
 	srv, store := setupTestServer(t)
 	withRealAPI(t, srv)
 	seedEnriched(t, technicalSite, time.Now().Add(-3*time.Hour))
+	// The snippet is installed and heard somebody once, before the period:
+	// a site it never wrote for has no coverage to draw.
+	if _, err := testdb.Pool(t, testdb.Beacon).Exec(context.Background(), `
+		INSERT INTO beacon_events (time, site_id, visitor_id, event_type, event_name, path, ip, is_bot_ua)
+		VALUES (now() - interval '10 days', $1, 'v1', 'pageview', '', '/', '192.0.2.1', false)`,
+		technicalSite); err != nil {
+		t.Fatal(err)
+	}
 
 	client, base := developerOwner(t, srv, store, technicalSite, "d3-teknik-sayilar")
 	status, body := get(t, client, base+sitePath(technicalSite))

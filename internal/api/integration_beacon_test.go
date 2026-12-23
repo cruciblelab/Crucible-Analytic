@@ -637,7 +637,7 @@ func TestStore_RealTimescaleDB_SilentIPsListsWhatNeverRanJS(t *testing.T) {
 		{site: site, ip: "203.0.113.42", at: base, rate: 10, score: 60, ja4: "x"},
 	})
 
-	silent, total, err := store.SilentIPs(context.Background(), site, base.Add(-time.Minute), base.Add(time.Hour), 50, 0)
+	silent, total, _, err := store.SilentIPs(context.Background(), site, base.Add(-time.Minute), base.Add(time.Hour), 50, 0)
 	if err != nil {
 		t.Fatalf("SilentIPs: %v", err)
 	}
@@ -797,7 +797,7 @@ func TestStore_RealTimescaleDB_BeaconSiteIsolation(t *testing.T) {
 		t.Errorf("site A crossover = %+v, want 1 seen / 1 ran JS / 0 silent", cross)
 	}
 
-	silent, silentTotal, err := store.SilentIPs(ctx, siteA, from, to, 50, 0)
+	silent, silentTotal, _, err := store.SilentIPs(ctx, siteA, from, to, 50, 0)
 	if err != nil {
 		t.Fatalf("SilentIPs: %v", err)
 	}

@@ -177,12 +177,12 @@ func (f *fakeStore) CrossoverSummary(ctx context.Context, siteID string, from, t
 	return CrossoverSummary{SiteID: siteID, From: from, To: to, IPsSeen: 10, IPsRanJS: 4, IPsSilent: 6, JSCoverage: 0.4}, nil
 }
 
-func (f *fakeStore) SilentIPs(ctx context.Context, siteID string, from, to time.Time, limit, offset int) ([]IPStat, int, error) {
+func (f *fakeStore) SilentIPs(ctx context.Context, siteID string, from, to time.Time, limit, offset int) ([]IPStat, int, Comparison, error) {
 	f.gotCall, f.gotSite, f.gotFrom, f.gotTo, f.gotLimit, f.gotOffset = "SilentIPs", siteID, from, to, limit, offset
 	if f.err != nil {
-		return nil, 0, f.err
+		return nil, 0, Comparison{}, f.err
 	}
-	return []IPStat{{IP: "203.0.113.9", PeakScore: 80}}, 1, nil
+	return []IPStat{{IP: "203.0.113.9", PeakScore: 80}}, 1, Comparison{BeaconEverSeen: true}, nil
 }
 
 func (f *fakeStore) JSBots(ctx context.Context, siteID string, from, to time.Time, limit, offset, botScoreMin int) ([]JSBot, int, error) {
