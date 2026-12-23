@@ -111,8 +111,34 @@ func TestAConfiguredServiceIsActuallyFetched(t *testing.T) {
 	if got := byID["service.api"]; got.Status != CheckFail {
 		t.Errorf("service.api = %s, want fail: %s", got.Status, got.Detail)
 	}
+	// The unit's name, and a start that runs for a stopped unit: status
+	// fails for one, so "status && start" never started anything.
+	if got := byID["service.api"].Fix; got != "systemctl start crucible-analytics-api; systemctl status crucible-analytics-api" {
+		t.Errorf("the advice for the API is %q", got)
+	}
 	if ok, _ := Complete([]CheckResult{byID["service.api"]}); ok {
 		t.Error("a service that does not answer would not block handover, which leaves " +
 			"the check with nothing to enforce")
 	}
+}
+
+// A caller that answers the question itself is not told nobody asked it.
+func TestSkippingTheServicesLeavesThemOut(t *testing.T) {
+	for _, urls := range []map[string]string{nil, {"api": "http://127.0.0.1:1/healthz"}} {
+		for _, r := range New(nil).Run(context.Background(), Config{ServiceURLs: urls, SkipServices: true}) {
+			if strings.HasPrefix(r.ID, "service.") {
+				t.Errorf("with %v the run still reports %s", urls, r.ID)
+			}
+		}
+	}
+}
+
+// Without the header the web server is every visitor.
+func TestTheProxyStepForwardsTheVisitor(t *testing.T) {
+	for _, step := range ManualSteps(Config{}) {
+		if step.ID == "proxy" && strings.Contains(step.Command, "proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;") {
+			return
+		}
+	}
+	t.Error("the wizard's nginx line does not forward the visitor's address")
 }

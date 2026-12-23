@@ -64,6 +64,12 @@ func TestEveryPackIsComplete(t *testing.T) {
 			continue
 		}
 		for _, key := range lang.Keys() {
+			// The base language's words for a setting are in the setting's
+			// definition; internal/panel/web's TestEverySettingIsTranslated
+			// holds these to the registry.
+			if strings.HasPrefix(key, "ayar.") {
+				continue
+			}
 			if !base.Has(key) {
 				t.Errorf("messages/%s.toml defines %q, which the base pack does not", lang.Code, key)
 			}

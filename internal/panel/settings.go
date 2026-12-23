@@ -684,19 +684,16 @@ var registry = map[Key]Definition{
 		Category: CatGorunum,
 		Default:  []string{},
 		Label:    "Gösterilecek kartlar",
-		Help: "Bu sitenin panosunda hangi özet kartlarının görüneceği. Boş " +
-			"bırakılırsa varsayılan altısı gösterilir — boş, \"hiçbiri\" demek " +
-			"değil. Kapalı bir kartın verisi analitik servisinden hiç istenmez.",
+		Help: "Bu sitenin panosunda hangi özet kartlarının görüneceği. Kapalı bir " +
+			"kartın verisi analitik servisinden hiç istenmez.",
 	},
 	KeyVisibleBreakdowns: {
 		Key: KeyVisibleBreakdowns, Scope: ScopeSite, Kind: KindStringList,
 		Category: CatGorunum,
 		Default:  []string{},
 		Label:    "Gösterilecek kırılımlar",
-		Help: "Kartların altındaki hangi kırılım tablolarının görüneceği: sayfalar, " +
-			"kaynaklar, kampanyalar, cihazlar, ülkeler, olaylar. Boş bırakılırsa " +
-			"hepsi gösterilir. Kapalı bir kırılımın sorgusu hiç atılmaz, yani " +
-			"sayfa da o kadar hızlanır.",
+		Help: "Kartların altındaki hangi kırılım tablolarının görüneceği. Kapalı bir " +
+			"kırılımın sorgusu hiç atılmaz, yani sayfa da o kadar hızlanır.",
 	},
 	KeyPanelTimezone: {
 		Key: KeyPanelTimezone, Scope: ScopeGlobal, Kind: KindString,
@@ -735,7 +732,7 @@ var registry = map[Key]Definition{
 		Default:  []string{},
 		Label:    "Engellenen ülkeler",
 		Help: "Buradaki ülkelerden gelen bağlantılar reddedilir. İki harfli ülke kodu, " +
-			"satır başına bir tane (TR, DE, CN). Değişiklik anında geçerli olur — " +
+			"virgülle ayrılmış (TR, DE, CN). Değişiklik anında geçerli olur — " +
 			"yeniden başlatma gerekmez. Ülkesi belirlenemeyen bir adres bu listeyle " +
 			"asla engellenmez.",
 		Developer: true,
@@ -748,7 +745,7 @@ var registry = map[Key]Definition{
 		Default:  []string{},
 		Label:    "Engellenen ağlar (ASN)",
 		Help: "Buradaki otonom sistem numaralarından gelen bağlantılar reddedilir. " +
-			"Yalnız rakam, satır başına bir tane. Değişiklik anında geçerli olur.",
+			"Yalnız rakam, virgülle ayrılmış. Değişiklik anında geçerli olur.",
 		Developer: true,
 		Live:      true,
 		Check:     checkASNList,
@@ -785,7 +782,7 @@ var registry = map[Key]Definition{
 		Help: "Cloudflare gibi bir vekilin arkasındaysanız onun ağlarını buraya yazın; " +
 			"yalnız bu ağlardan gelen ilettiği adrese inanılır. Liste boşken vekil " +
 			"arkasındaki her ziyaretçi aynı adres görünür ve panelinizdeki neredeyse " +
-			"her sayı yanlış olur. CIDR biçiminde, satır başına bir tane " +
+			"her sayı yanlış olur. CIDR biçiminde, virgülle ayrılmış " +
 			"(örnek: 173.245.48.0/20). Boş bırakılırsa yapılandırma dosyasındaki liste geçerli.",
 		Developer: true,
 		Live:      true,
@@ -970,11 +967,12 @@ var registry = map[Key]Definition{
 		Live: true,
 	},
 	KeyLogVerboseUntil: {
-		Key: KeyLogVerboseUntil, Scope: ScopeGlobal, Kind: KindString,
+		Key: KeyLogVerboseUntil, Scope: ScopeGlobal, Kind: KindUntil,
 		Category: CatTanilama,
 		Default:  "",
-		Label:    "Ayrıntılı kayıt bitiş zamanı",
-		Help: "Geçici olarak debug'a çıkarır ve kendiliğinden söner. " +
+		Until:    []time.Duration{time.Hour, 6 * time.Hour, 24 * time.Hour, 7 * 24 * time.Hour},
+		Label:    "Ayrıntılı kayıt",
+		Help: "Seçilen süre boyunca düzeyi debug'a çıkarır ve kendiliğinden söner. " +
 			"Değişiklik bir sonraki kayıt satırında geçerli olur.",
 		Developer: true,
 		// Same as above, and it was in a worse state: read live and
@@ -1014,15 +1012,15 @@ var registry = map[Key]Definition{
 		// that has nothing to do with this setting.
 	},
 	KeyDevAccessOpenUntil: {
-		Key: KeyDevAccessOpenUntil, Scope: ScopeGlobal, Kind: KindString,
+		Key: KeyDevAccessOpenUntil, Scope: ScopeGlobal, Kind: KindUntil,
 		Category: CatErisim,
 		Default:  "",
-		Label:    "Geliştirici erişimi açık kalma bitişi",
-		Help: "Yalnız yukarısı open iken anlamlı. RFC3339 zaman damgası; boş " +
-			"bırakılırsa ya da zamanı geçmişse politika ask gibi davranır. " +
+		Until:    []time.Duration{time.Hour, 6 * time.Hour, 24 * time.Hour, 7 * 24 * time.Hour},
+		Label:    "Geliştirici erişimi ne kadar açık kalsın",
+		Help: "Yalnız yukarısı open iken anlamlı. Süre seçilmemişse ya da " +
+			"dolmuşsa politika ask gibi davranır. " +
 			"Kalıcı olarak açık bırakılamamasının sebebi bu: destek çağrısı " +
 			"bitince kapatmayı unutmak, bu ayarın var olma sebebinin kendisi.",
-		Check: checkOpenUntil,
 		// Not Live, for the reason written out above.
 	},
 	KeyPrivacyIPStorage: {
@@ -1846,32 +1844,6 @@ func checkTimezone(value any) error {
 	}
 	if _, err := time.LoadLocation(name); err != nil {
 		return fmt.Errorf("%q is not a timezone this machine knows (try Europe/Istanbul)", name)
-	}
-	return nil
-}
-
-// checkOpenUntil accepts an empty string or an RFC3339 timestamp.
-//
-// Validated on the way in rather than shrugged at on the way out, which
-// is this file's rule and matters more here than usual: an unparseable
-// timestamp has to mean *something* at read time, and both answers are
-// bad. Treat it as "open" and a typo props the door open; treat it as
-// expired and the customer who typed it believes a door is open that is
-// not. Refusing it at the moment it is typed is the only reading that
-// leaves nobody misinformed.
-//
-// KeyLogVerboseUntil has no such check and should - it is the same
-// shape with the same failure. Left alone deliberately: this phase does
-// not touch logging, and a fix smuggled in beside an unrelated one is
-// how a change nobody reviewed reaches a release.
-func checkOpenUntil(value any) error {
-	text, _ := value.(string)
-	if text == "" {
-		return nil
-	}
-	if _, err := time.Parse(time.RFC3339, text); err != nil {
-		return fmt.Errorf("%q bir RFC3339 zaman damgası değil "+
-			"(örnek: 2026-09-01T18:30:00+03:00)", text)
 	}
 	return nil
 }

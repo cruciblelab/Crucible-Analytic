@@ -419,8 +419,12 @@ func (s *Server) loadStep(ctx context.Context, lang *ui.Language, access panel.A
 		if err != nil {
 			return err
 		}
+		for i := range rows {
+			rows[i].View = inWords(lang, rows[i].View)
+		}
 		data.Retention = rows
 		data.Prompt = panel.PromptFor(access, s.Gate != nil && s.Gate.Configured(), retentionKeys...)
+		data.Prompt.Notice = notice(lang, data.Prompt.Notice)
 		// This step used to refuse itself when no site was configured,
 		// because analytics retention was per site and there was nothing
 		// to set it on. That setting has moved to the services' config
@@ -618,7 +622,7 @@ func (s *Server) saveSites(r *http.Request, lang *ui.Language, access panel.Acce
 
 func (s *Server) saveRetention(r *http.Request, lang *ui.Language, access panel.Access, data *setupPage) {
 	if s.Gate == nil || !s.Gate.Configured() {
-		data.Message, data.Failed = devgate.NoticeNotConfigured, true
+		data.Message, data.Failed = lang.T("ayarlar.hata.kapi_yok"), true
 		return
 	}
 

@@ -6,6 +6,7 @@ has granted them one. The same blank page would send them to very
 different places. */}}
 <p>{{if .Data.Superadmin}}{{t "siteler.bos.operator"}}{{else}}{{t "siteler.bos.uye"}}{{end}}</p>
 {{- else}}
+<div class="tablo-kaydir">
 <table class="liste">
 <thead>
 <tr>
@@ -29,10 +30,6 @@ so this is never conditional, unlike the members link beside it. */}}
 {{- end}}
 </tbody>
 </table>
+</div>
 {{- end}}
-{{- /* Said out loud rather than shown as an empty dashboard frame. A
-panel that renders a card grid with nothing in it reads as broken; one
-that says the cards are not built yet reads as unfinished, which is the
-truth. */}}
-<p class="ipucu">{{t "siteler.kartlar_yakinda"}}</p>
 {{end}}

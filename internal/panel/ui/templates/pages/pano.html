@@ -35,6 +35,7 @@ library breaks that on its first line. */}}
 {{- with .Data}}
 {{- if not .ChartEmpty}}
 <figure class="grafik">
+<div class="tablo-kaydir">
 <svg class="grafik-cizim" viewBox="0 0 {{.Chart.Width}} {{.Chart.Height}}"
      preserveAspectRatio="none" role="img"
      aria-labelledby="grafik-ad grafik-aciklama">
@@ -63,6 +64,7 @@ page as text in the cards and the tables below. */}}
       text-anchor="{{.Anchor}}">{{.Label}}</text>
 {{- end}}
 </svg>
+</div>
 
 <figcaption class="grafik-anahtar">
 {{- range .Chart.Lines}}
@@ -74,7 +76,8 @@ page as text in the cards and the tables below. */}}
 {{- /* No chart, and the sentence says which of the three reasons it is:
 a period with nothing in it is a measurement, a beacon that never wrote
 a row is a snippet nobody embedded, and an unreachable API is neither. */}}
-<p class="grafik-bos durum-{{.ChartEmpty}}">{{.ChartEmptyText}}</p>
+<p class="grafik-bos durum-{{.ChartEmpty}}">{{.ChartEmptyText}}
+{{- with .SnippetURL}} <a href="{{.}}">{{t "pano.snippet"}}</a>{{end}}</p>
 {{- end}}
 {{- end}}
 

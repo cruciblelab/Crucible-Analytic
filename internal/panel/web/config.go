@@ -121,12 +121,10 @@ type Config struct {
 	// handed over without its isolation ever having been verified is
 	// exactly the one where nobody finds out until it matters.
 	Roles RolesConfig `toml:"roles"`
-	// Language is the deployment's preferred language, by code ("tr",
-	// "en"). It is a preference rather than a restriction: a reader
-	// whose browser asks for another language this build carries gets
-	// that one, which is what serves a colleague on a team that does not
-	// all read the same language. This is the answer when the browser
-	// expresses no preference the panel can serve.
+	// Language is the panel's language, by code ("tr", "en"). Set, every
+	// reader gets it: a choice somebody made comes before a browser's
+	// default list. Empty, each reader's browser decides, which is what
+	// serves a team that does not all read the same language.
 	//
 	// A code no pack declares is a startup error, checked in cmd/panel
 	// where the packs are loaded - otherwise the deployment would run in

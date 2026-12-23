@@ -276,7 +276,6 @@ telefon_yok = "I cannot reach my phone"
 [metin.siteler]
 baslik = "Sites"
 operator_olarak = "Operator"
-kartlar_yakinda = "The analytics cards are not built yet; for now this page lists the sites you can reach."
 
 [metin.siteler.bos]
 operator = "No memberships exist on this deployment yet. The site list is edited from the setup wizard."
@@ -417,7 +416,7 @@ islem = "Actions"
 [metin.uyeler.ekle]
 baslik = "Add a member"
 eposta = "Email address"
-ipucu = "Added directly if the address has an account. If not, a single-use invitation link is minted; the link is shown on this page, and emailed as well when mail is configured."
+ipucu = "A single-use invitation link is made; the person sees the site once they accept it. The link is shown on this page, and emailed as well when mail is configured."
 sure = "Access lasts"
 sure_ipucu = "When the time is up the access ends on its own; nobody has to do anything. Typing somebody who is already a member updates their role and length to these values. An ownership cannot be temporary."
 gonder = "Add"
@@ -652,6 +651,7 @@ kaydedilemedi = "The decision could not be saved."
 # setup step nobody performed as though it were a measurement.
 
 [metin.pano]
+snippet = "Show the snippet"
 hicbiri = "No blocks are selected for this site. Cards and breakdowns are turned on in the site's settings."
 son_olay = "Last event: %s."
 otomatik_dislanan = "%s events in this period were counted as automated (bots) and left out of these figures: events whose User-Agent names a bot, that the collector in front of the site judged a bot, or whose collector signature did not hold. They are not deleted; the API shows them with bots=only."
@@ -794,7 +794,7 @@ baslik = "Activity over the period"
 aciklama = "Activity across the period you chose. A gap is not missing measurement — it means nothing happened in that interval."
 
 [metin.pano.hata]
-ulasilamiyor = "The numbers cannot be read right now: the panel cannot reach the analytics service. Nothing is missing — it has not arrived. The page will fill in by itself once the service is back."
+ulasilamiyor = "The numbers cannot be read right now: the panel cannot reach the analytics service. Nothing is missing: reload the page once the service is back and the numbers will be here."
 reddedildi = "The analytics service did not recognise this panel. That is a configuration problem rather than a data one: the panel's API token needs renewing. Tell whoever set the server up."
 
 [metin.pano.kart]
@@ -1064,6 +1064,9 @@ gelistirici_gizli = "Technical settings appear in developer mode. You can turn i
 liste_ipucu = "Separate with commas."
 parola_etiket = "Developer password"
 parola_gerekli = "This setting asks for the developer password."
+
+[metin.ayarlar.snippet]
+baslik = "This site's tracking snippet"
 
 [metin.ayarlar.kaynak]
 varsayilan = "Default - nobody has changed it"
@@ -1463,3 +1466,182 @@ sinirlar = "Limits and load"
 tanilama = "Diagnostics"
 bakim = "Maintenance"
 erisim = "Access"
+
+# The words of a setting. The base language keeps them in the setting's
+# own definition (internal/panel/settings.go), so these keys are not in
+# tr.toml; TestEverySettingIsTranslated holds this list to the registry.
+[metin.ayar.kilit]
+dosya = "This setting is in the configuration file on the server, not in the database, so nobody can change it from the panel, the developer included. Its value is shown because you should be able to see how your installation runs. If it needs changing, tell us: we connect to the server and do it."
+hukuki = "This setting carries legal responsibility: it decides which personal data is kept, or for how long. The developer protected these with a password of their own, and that password is in the configuration file on the server; no account can change it from the panel, whatever its authority. The value and the reason are written out here. If it needs changing, tell us: we connect to the server and do it."
+izleyici = "You can see this setting; changing it needs the authority to manage settings. The owner of your account can grant it."
+ortak = "This setting affects every site on this deployment. Only the operator, or somebody who owns every site, can change it."
+
+[metin.ayar.kapi]
+not = "This setting asks for the developer password. The developer put a password on the areas that can cause legal trouble: these settings change which personal data is kept and for how long. It is asked for on every change; no session stays open."
+
+[metin.ayar."panel.site_name"]
+ad = "Site name"
+yardim = "The name shown in the panel. It does not change the site id, so the snippet stays as it is."
+
+[metin.ayar."panel.cards"]
+ad = "Cards to show"
+yardim = "Which summary cards this site's dashboard shows. The data of a card that is off is never asked for."
+
+[metin.ayar."panel.breakdowns"]
+ad = "Breakdowns to show"
+yardim = "Which breakdown tables appear under the cards. The query of a breakdown that is off is never sent, so the page is that much faster."
+
+[metin.ayar."panel.timezone"]
+ad = "Time zone"
+yardim = "Every date and time in the panel is shown in this zone. Left empty, the value in the configuration file applies."
+
+[metin.ayar."beacon.sites"]
+ad = "Accepted sites"
+yardim = "The site ids the beacon accepts events for. Left empty, the list in the configuration file applies."
+
+[metin.ayar."collection.paused_until"]
+ad = "Pause recording"
+yardim = "For the time you choose, visits to this site are not recorded at all; the site and its visitors are not affected. Recording resumes by itself when the time is up. The data of the paused period cannot be recovered. The change takes effect within a minute."
+
+[metin.ayar."collector.blocked_countries"]
+ad = "Blocked countries"
+yardim = "Connections from these countries are refused. Two-letter country codes, separated by commas (TR, DE, CN). The change takes effect at once; no restart is needed. An address whose country cannot be determined is never blocked by this list."
+
+[metin.ayar."collector.blocked_asns"]
+ad = "Blocked networks (ASN)"
+yardim = "Connections from these autonomous system numbers are refused. Digits only, separated by commas. The change takes effect at once."
+
+[metin.ayar."collector.known_bot_asns"]
+ad = "Networks marked as bots (ASN)"
+yardim = "Traffic from these networks gets an addition to its bot score: it is marked, not blocked. This is separate from the blocked networks, which never reach scoring. Used only while \"Apply ASN to scoring\" is on."
+
+[metin.ayar."collector.apply_asn_to_scoring"]
+ad = "Apply ASN to scoring"
+yardim = "While this is off, the list of bot networks above is not used at all. Off by default: an addition nobody chose would change every score in the table for a reason nobody could point to."
+
+[metin.ayar."beacon.trusted_proxies"]
+ad = "Trusted proxy networks"
+yardim = "If you are behind a proxy such as Cloudflare, enter its networks here; the forwarded address is believed only when it comes from them. While the list is empty, every visitor behind a proxy looks like one address and almost every number in your panel is wrong. In CIDR form, separated by commas (example: 173.245.48.0/20). Left empty, the list in the configuration file applies."
+
+[metin.ayar."campaign.drop_params"]
+ad = "Campaign parameters not to store"
+yardim = "For example utm_term. It takes a legal decision, so it is a setting rather than a release."
+gerekce = "This list decides which campaign parameter is never written to disk. In some ad setups utm_term carries what the visitor actually searched for; taking it off the list means starting to store that text."
+
+[metin.ayar."campaign.extra_params"]
+ad = "Extra parameters to store"
+yardim = "The site's own parameters. Matched with upper and lower case told apart."
+gerekce = "Every name added here is a decision to store a field whose content we do not check. Do not add one without knowing what the site puts in it."
+
+[metin.ayar."campaign.store_click_ids"]
+ad = "Store the raw ad click id"
+yardim = "While this is off, only which ad network it was is stored. Off by default, because the id is unique to every click."
+gerekce = "The raw click id is unique to every click; stored, it becomes a permanent identifier that can be matched against the ad network's records."
+
+[metin.ayar."privacy.visitor_surface"]
+ad = "Disclosure page for visitors"
+yardim = "While this is on, two endpoints are published at the snippet's address: a page the visitor can read, and the same facts as JSON. Off, both answer 404 and the embedded block draws nothing. Switching it off does not remove the obligation, it hands it to you: you then have to answer \"what is collected here\" on your own page, and that text will not update itself when a setting changes. The opt-out call (crucible.optOut) keeps working either way; the right to opt out does not depend on us publishing a page."
+
+[metin.ayar."privacy.policy_url"]
+ad = "Address of your own privacy page"
+yardim = "Left empty, the disclosure page shows no link. Filled in, the visitor can go on to your own text from there. Only http and https addresses are accepted; the page is public, so the address is shown as it is."
+
+[metin.ayar."privacy.contact"]
+ad = "Contact address"
+yardim = "An email address or a form page where a visitor can ask questions. Left empty, the disclosure page has no contact section. What you enter appears on a public page."
+
+[metin.ayar."privacy.ip_storage"]
+ad = "How IP addresses are stored"
+yardim = "The raw IP address is not stored in either mode. masked (the default): only the network is stored (IPv4 /24, IPv6 /64), and no key is needed. full: the same masked network, plus a keyed token derived from the whole address, so two visitors in one /24 can be told apart; the address itself is still never written to disk. To switch to full, the key has to be in the configuration files first. The change does not apply to the past."
+gerekce = "An IP address is personal data under KVKK/GDPR, and this setting decides whether it is stored in full or masked. Legal advice was for masked, and that is the default."
+
+[metin.ayar."logs.retention_days"]
+ad = "How long logs are kept (days)"
+yardim = "Ordinary records (access, ingest, application) are deleted after this time. The collector, the beacon and the panel apply it within a minute; with nothing set here, the [logging] value in their own configuration files applies. The API and the upgrader always use the value in their own files."
+gerekce = "Access records contain IP addresses. Lengthening this keeps personal data for longer; shortening it may break a duty to keep records, where there is one. Both directions are legal decisions."
+
+[metin.ayar."logs.important_retention_days"]
+ad = "How long important records are kept (days)"
+yardim = "Security, authentication and audit records. These are the ones somebody asks for a year later. The collector, the beacon and the panel apply it within a minute; with nothing set here, the [logging] value in their own configuration files applies. The API and the upgrader always use the value in their own files."
+gerekce = "This is the record of who signed in and when. Shortening it means the answer may no longer exist while an incident is being investigated."
+
+[metin.ayar."logs.archive_after_days"]
+ad = "Archive after how many days"
+yardim = "Days older than this are compressed. They stay readable and take about a tenth of the space. The collector, the beacon and the panel apply it within a minute; with nothing set here, the [logging] value in their own configuration files applies. The API and the upgrader always use the value in their own files."
+
+[metin.ayar."logs.level"]
+ad = "Log level"
+yardim = "debug makes the most common misconfiguration visible; it is very detailed. The change takes effect with the next line written."
+
+[metin.ayar."logs.verbose_until"]
+ad = "Detailed logging"
+yardim = "Raises the level to debug for the time you choose, then goes back by itself. The change takes effect with the next line written."
+
+[metin.ayar."upgrade.locked"]
+ad = "Lock schema upgrades to the developer password"
+yardim = "While this is off, the customer can start a schema upgrade with one click. On, only the developer password can start one; granting an authority is not enough."
+gerekce = "This lock decides who can start an upgrade. An authority cannot protect it: the customer can grant themselves an authority, but not the password."
+
+[metin.ayar."release.locked"]
+ad = "Lock release updates to the developer password"
+yardim = "While this is on, only the developer password can install a new release; granting an authority is not enough. Off, the customer can install one too. Unlike the schema upgrade, this is on by default: it replaces the services themselves."
+gerekce = "This lock decides who can replace the programs on the server. An authority cannot protect it: the customer can grant themselves an authority, but not the password."
+
+[metin.ayar."access.developer"]
+ad = "Developer access"
+yardim = "What happens when the developer asks to enter the panel. ask (the default): the request waits for your approval. deny: the request is refused on arrival, and the reason is on the developer's screen. open: accepted without asking, but only until the time below; once it passes, this goes back to ask by itself. We say plainly that this is not a real lock: somebody with shell access to the server is already inside, and only the panel's door closes here."
+
+[metin.ayar."access.developer_open_until"]
+ad = "How long developer access stays open"
+yardim = "Matters only while the setting above is open. With no time chosen, or once it has passed, the policy behaves like ask. That is why it cannot be left open for good: forgetting to close it after a support call is exactly what this setting is for."
+
+[metin.ayar."sources.country"]
+ad = "Country data set"
+yardim = """Left empty, the default is used. Choices:
+
+• User country (default) (user-country) — Prefers the country the visitor is in, even through a VPN or a proxy. The right one for visitor geography. Licence: PDDL 1.0, public domain, no attribution needed
+• Server country (server-country) — Gives the country the address is hosted in, not the user's. The right one for asking whether traffic comes from a data centre. Licence: PDDL 1.0, public domain, no attribution needed
+• IPtoASN country (iptoasn-country) — An independent compilation in the same format from another source, so it makes sense as a fallback: the two do not go missing at the same moment. Licence: PDDL 1.0, public domain, no attribution needed"""
+
+[metin.ayar."sources.asn"]
+ad = "ASN data set"
+yardim = """Left empty, the default is used. Choices:
+
+• Origin ASN (default) (origin-asn) — Derived from announced routes, with the organisation's full name (for example "Cloudflare, Inc."). The easier one to read in the panel. Licence: PDDL 1.0, public domain, no attribution needed
+• IPtoASN ASN (iptoasn-asn) — An independent compilation in the same format. Gives the network's short name ("CLOUDFLARENET"), harder to read and steadier to match on. Makes sense as a fallback. Licence: PDDL 1.0, public domain, no attribution needed"""
+
+[metin.ayar."sources.fallback_order"]
+ad = "Fallback data sets"
+yardim = "Tried in this order when the chosen set cannot be downloaded. Left empty there is no fallback, and after a failed download the previous table stays in place: country and ASN information gets old but is not lost. A name of the wrong kind (a country set in the ASN list) is skipped and logged. Valid names: iptoasn-asn, iptoasn-country, origin-asn, server-country, user-country"
+
+[metin.ayar."collector.limits.max_concurrent"]
+ad = "Collector: concurrent request limit"
+yardim = "The most connections or requests handled at the same time. 0 sets no limit here, and the value in the configuration file applies."
+
+[metin.ayar."collector.limits.max_requests_per_second"]
+ad = "Collector: requests per second limit"
+yardim = "The most requests handled in a second. 0 sets no limit here, and the value in the configuration file applies."
+
+[metin.ayar."collector.limits.overload_policy"]
+ad = "Collector: when the limit is passed"
+yardim = "fail_open: traffic keeps flowing and only the recording is skipped; it never stops your site, and it is the default. fail_closed: the excess is refused, so the visitor cannot reach the site. throttle: the excess waits in a queue. Left empty, the value in the configuration file applies."
+
+[metin.ayar."collector.limits.throttle_queue_size"]
+ad = "Collector: queue size"
+yardim = "Used only with the throttle policy. Once the queue is full, the excess is refused without waiting."
+
+[metin.ayar."beacon.limits.max_concurrent"]
+ad = "Beacon: concurrent request limit"
+yardim = "The most connections or requests handled at the same time. 0 sets no limit here, and the value in the configuration file applies."
+
+[metin.ayar."beacon.limits.max_requests_per_second"]
+ad = "Beacon: requests per second limit"
+yardim = "The most requests handled in a second. 0 sets no limit here, and the value in the configuration file applies."
+
+[metin.ayar."beacon.limits.overload_policy"]
+ad = "Beacon: when the limit is passed"
+yardim = "fail_open: requests keep being answered and only the recording is skipped; it never stops your site, and it is the default. fail_closed: the excess is refused. throttle: the excess waits in a queue. Left empty, the value in the configuration file applies."
+
+[metin.ayar."beacon.limits.throttle_queue_size"]
+ad = "Beacon: queue size"
+yardim = "Used only with the throttle policy. Once the queue is full, the excess is refused without waiting."

@@ -267,7 +267,10 @@ type dashboardPage struct {
 	// nothing happened.
 	ChartEmpty     emptiness
 	ChartEmptyText string
-	Cards          []cardView
+	// SnippetURL is where this site's tag is, set when the beacon has
+	// never reported: the sentence says to add it, and this is the way.
+	SnippetURL string
+	Cards      []cardView
 	// Sections are the breakdowns beneath the cards: which pages, from
 	// where, which campaign. A card without one of these is a number a
 	// customer can read and not act on.
@@ -503,6 +506,9 @@ func (s *Server) dashboardData(ctx context.Context, lang *ui.Language,
 	data.Chart, data.ChartEmpty = s.chart(lang, f, req, site, presence, now, from, to)
 	if data.ChartEmpty != hasData {
 		data.ChartEmptyText = lang.T("pano.bos." + string(data.ChartEmpty) + "." + string(sourceBeacon))
+		if data.ChartEmpty == neverInstalled {
+			data.SnippetURL = settingsPath(siteID) + "#olcum-kodu"
+		}
 	}
 	// Asked once for the page and only when a beacon card or the chart
 	// says the period is empty - the state that costs a page nothing

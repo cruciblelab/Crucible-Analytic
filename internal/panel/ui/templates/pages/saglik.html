@@ -22,6 +22,7 @@ replacing the page. */}}
 {{- else if .Data.NoServices}}
 <p class="ipucu">{{t "saglik.servis.hic"}}</p>
 {{- else}}
+<div class="tablo-kaydir">
 <table class="liste">
 <thead>
 <tr>
@@ -104,6 +105,7 @@ them for whoever reads the server. */}}
 {{- end}}
 </tbody>
 </table>
+</div>
 <p class="ipucu">{{t "saglik.servis.ipucu"}}</p>
 {{- end}}
 </section>
@@ -127,6 +129,7 @@ press - so "restarted" cannot be printed about a process that did not. */}}
 <p class="{{if .Data.Restart.Failed}}uyari{{else}}ipucu{{end}}" role="status">{{.Data.Restart.Notice}}</p>
 {{- end}}
 <p class="ipucu">{{t "saglik.yb.aciklama"}}</p>
+<div class="tablo-kaydir">
 <table class="liste">
 <thead>
 <tr>
@@ -153,6 +156,7 @@ press - so "restarted" cannot be printed about a process that did not. */}}
 {{- end}}
 </tbody>
 </table>
+</div>
 
 {{- if .Data.Restart.Allowed}}
 {{- if not .Data.Restart.AskingForPassword}}
@@ -197,6 +201,7 @@ its own option after it (W3b). */}}
 {{- if .Data.SchemaError}}
 <p class="uyari">{{.Data.SchemaError}}</p>
 {{- else}}
+<div class="tablo-kaydir">
 <table class="veri">
 <tbody>
 <tr>
@@ -215,6 +220,7 @@ its own option after it (W3b). */}}
 {{- end}}
 </tbody>
 </table>
+</div>
 
 {{- /* One sentence, and which one is the whole point of the section.
 The measured failure this exists for is silent: the process starts,
@@ -304,6 +310,7 @@ uses - so this is also the first thing that makes it earn its place. */}}
 {{- end}}
 
 {{- if .Data.Upgrade.Latest}}
+<div class="tablo-kaydir">
 <table class="veri">
 <tbody>
 <tr>
@@ -332,6 +339,7 @@ uses - so this is also the first thing that makes it earn its place. */}}
 {{- end}}
 </tbody>
 </table>
+</div>
 {{- end}}
 
 {{- if .Data.Upgrade.Needed}}
@@ -385,6 +393,7 @@ name another. See internal/panel/releaserequest.go. */}}
 <p class="{{if .Data.Release.Failed}}uyari{{else}}ipucu{{end}}" role="status">{{.Data.Release.Notice}}</p>
 {{- end}}
 
+<div class="tablo-kaydir">
 <table class="veri">
 <tbody>
 <tr>
@@ -440,6 +449,7 @@ queued one it is the upgrader saying it gave way and will try again. */}}
 {{- end}}
 </tbody>
 </table>
+</div>
 
 <p class="ipucu">{{t "saglik.surum.aciklama"}}</p>
 
@@ -507,6 +517,7 @@ prevent. */}}
 {{- end}}
 
 {{- if .Data.RangeRefresh.Files}}
+<div class="tablo-kaydir">
 <table class="liste">
 <thead>
 <tr>
@@ -536,6 +547,7 @@ prevent. */}}
 {{- end}}
 </tbody>
 </table>
+</div>
 {{- else}}
 <p class="ipucu">{{t "saglik.kaynak.hic"}}</p>
 {{- end}}
@@ -565,6 +577,7 @@ others are. One sentence instead of three sections. */}}
 {{- if .Data.StorageError}}
 <p class="uyari" role="note">{{.Data.StorageError}}</p>
 {{- else}}
+<div class="tablo-kaydir">
 <table class="liste">
 <thead>
 <tr>
@@ -592,6 +605,7 @@ others are. One sentence instead of three sections. */}}
 {{- end}}
 </tbody>
 </table>
+</div>
 {{- /* Said explicitly, because the row above shows a size and somebody
 will read it as a row count. The panel cannot count these rows and
 that is the isolation working, not a gap. */}}
@@ -654,6 +668,7 @@ their first one. */}}
 <p class="ipucu">{{.KeepNote}}</p>
 {{- if .Backups}}
 <h3>{{t "saglik.yedek.liste_baslik"}}</h3>
+<div class="tablo-kaydir">
 <table class="liste">
 <thead>
 <tr>
@@ -701,6 +716,7 @@ silent: an unopened backup is the object this whole section is about. */}}
 {{- end}}
 </tbody>
 </table>
+</div>
 <p class="ipucu">{{t "saglik.yedek.toplam"}}: {{$.F.Bytes .TotalBytes}}</p>
 <p class="ipucu">{{t "saglik.yedek.dogrulama_aciklama"}}</p>
 <p class="ipucu">{{t "saglik.yedek.yukleme_aciklama"}}</p>
@@ -824,6 +840,7 @@ like, and an unreachable API must never look like that. */}}
 {{- else if not .Rows}}
 <p class="ipucu">{{t "saglik.beacon_site.site_yok"}}</p>
 {{- else}}
+<div class="tablo-kaydir">
 <table class="veri">
 <thead>
 <tr>
@@ -846,6 +863,7 @@ like, and an unreachable API must never look like that. */}}
 {{- end}}
 </tbody>
 </table>
+</div>
 {{- if .More}}
 <p class="ipucu">{{tf "saglik.beacon_site.fazlasi" .More (len .Rows)}}</p>
 {{- end}}

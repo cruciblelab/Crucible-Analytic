@@ -115,7 +115,7 @@ func (s *Server) blocklistPreviewFor(ctx context.Context, lang *ui.Language, def
 	f := ui.NewFormatter(lang, s.zone(ctx))
 	out := blocklistPreview{
 		Key:     string(def.Key),
-		Label:   def.Label,
+		Label:   inWords(lang, panel.SettingView{Definition: def}).Definition.Label,
 		Value:   strings.Join(proposed, ", "),
 		Confirm: strings.Join(added, ","),
 	}

@@ -16,6 +16,7 @@ numbers count every site; only somebody who may save is shown them. */}}
 <p>{{t "ayarlar.onizleme.giris"}}</p>
 {{- with .Error}}<p class="uyari">{{.}}</p>{{end}}
 {{- with .NoPlace}}<p class="uyari">{{.}}</p>{{end}}
+<div class="tablo-kaydir">
 <table>
 <thead><tr><th>{{t "ayarlar.onizleme.kural"}}</th><th>{{t "ayarlar.onizleme.adres"}}</th></tr></thead>
 <tbody>
@@ -24,6 +25,7 @@ numbers count every site; only somebody who may save is shown them. */}}
 {{- end}}
 </tbody>
 </table>
+</div>
 {{- with .More}}<p class="ipucu">{{.}}</p>{{end}}
 {{- with .Totals}}<p class="ipucu">{{.}}</p>{{end}}
 {{- with .InForce}}<p class="ipucu">{{.}}</p>{{end}}
@@ -79,6 +81,17 @@ in and then not submit is a worse answer than being told why. */}}
 the value's spelling in Go, not in the panel. */}}
 {{- if eq .Kind "bool"}}
 <p class="deger-salt-okunur">{{if .Checked}}{{t "ayarlar.acik"}}{{else}}{{t "ayarlar.kapali"}}{{end}}</p>
+{{- else if eq .Kind "choices"}}
+<ul class="deger-salt-okunur">
+{{- range .Choices}}{{if .Checked}}
+<li>{{.Label}}</li>
+{{- end}}{{end}}
+</ul>
+{{- else if eq .Kind "until"}}
+<p class="deger-salt-okunur">
+{{- if .UntilActive}}{{tf "ayarlar.sure.acik_kadar" ($.F.DateTime .UntilAt)}}
+{{- else}}{{t "ayarlar.sure.kapali_durum"}}{{end -}}
+</p>
 {{- else}}
 <p class="deger-salt-okunur"><code>{{.Value}}</code></p>
 {{- end}}
@@ -108,6 +121,17 @@ the value's spelling in Go, not in the panel. */}}
 <input id="deger-{{.Key}}" type="number" name="deger" value="{{.Value}}"
        {{if or .Min .Max}}min="{{.Min}}" max="{{.Max}}"{{end}}>
 {{- if or .Min .Max}}<span class="ipucu">{{.Min}}–{{.Max}}</span>{{end}}
+
+{{- else if eq .Kind "choices"}}
+<fieldset class="secimler">
+<legend class="gizli">{{.Label}}</legend>
+{{- range .Choices}}
+<label>
+  <input type="checkbox" name="deger" value="{{.ID}}"{{if .Checked}} checked{{end}}>
+  {{.Label}}
+</label>
+{{- end}}
+</fieldset>
 
 {{- else if eq .Kind "string_list"}}
 <label class="gizli" for="deger-{{.Key}}">{{.Label}}</label>
@@ -182,6 +206,17 @@ that does nothing is how a panel loses the benefit of the doubt. */}}
 {{- if not .Data.ShowDeveloper}}
 <p class="ipucu">{{t "ayarlar.gelistirici_gizli"}}</p>
 {{- end}}
+
+{{- /* The site's tag, where somebody who joined later can find it. */}}
+<section class="ayar" id="olcum-kodu">
+<h2>{{t "ayarlar.snippet.baslik"}}</h2>
+{{- with .Data.Snippet}}
+<p>{{t "hosgeldiniz.adim.olcum.govde"}}</p>
+<pre><code>{{.}}</code></pre>
+{{- else}}
+<p>{{t "hosgeldiniz.adim.olcum.adres_yok"}}</p>
+{{- end}}
+</section>
 
 {{- /* About. Facts about the build, not settings - see about.go for why
 it is compiled in rather than stored, and why every viewer sees it. */}}

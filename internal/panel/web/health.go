@@ -966,7 +966,7 @@ func (s *Server) runHealthChecks(ctx context.Context) []preflight.CheckResult {
 		return nil
 	}
 	cfg := s.preflightConfig()
-	cfg.ServiceURLs = nil
+	cfg.SkipServices = true
 
 	ctx, cancel := context.WithTimeout(ctx, s.checkBudget())
 	defer cancel()

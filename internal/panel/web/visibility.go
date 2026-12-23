@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"net/http"
+	"slices"
 
 	"github.com/cruciblelab/crucible-analytic/internal/panel"
 	"github.com/cruciblelab/crucible-analytic/internal/panel/analytics"
@@ -82,25 +83,41 @@ func (s *Server) visibilityRows(ctx context.Context, lang *ui.Language) ([]siteV
 			CardField:      visibilityField(cardFieldPrefix, siteID),
 			BreakdownField: visibilityField(breakdownFieldPrefix, siteID),
 		}
-		for _, id := range defaultCardOrder() {
-			row.Cards = append(row.Cards, viewOption{
-				ID:      string(id),
-				Label:   lang.T("pano.kart." + string(id) + ".baslik"),
-				Help:    lang.T("pano.kart." + string(id) + ".aciklama"),
-				Checked: containsCard(shown.Cards, id),
-			})
-		}
-		for _, kind := range defaultBreakdowns {
-			row.Breakdowns = append(row.Breakdowns, viewOption{
-				ID:      string(kind),
-				Label:   lang.T("pano.kirilim." + string(kind) + ".baslik"),
-				Help:    lang.T("pano.kirilim." + string(kind) + ".aciklama"),
-				Checked: containsKind(shown.Breakdowns, kind),
-			})
-		}
+		row.Cards = cardOptions(lang, shown.Cards)
+		row.Breakdowns = breakdownOptions(lang, shown.Breakdowns)
 		rows = append(rows, row)
 	}
 	return rows, nil
+}
+
+// cardOptions and breakdownOptions are the boxes a site's page is chosen
+// with, ticked as shown says. The wizard and the Settings page draw the
+// same ones.
+func cardOptions(lang *ui.Language, shown []cardID) []viewOption {
+	order := defaultCardOrder()
+	out := make([]viewOption, 0, len(order))
+	for _, id := range order {
+		out = append(out, viewOption{
+			ID:      string(id),
+			Label:   lang.T("pano.kart." + string(id) + ".baslik"),
+			Help:    lang.T("pano.kart." + string(id) + ".aciklama"),
+			Checked: containsCard(shown, id),
+		})
+	}
+	return out
+}
+
+func breakdownOptions(lang *ui.Language, shown []analytics.BreakdownKind) []viewOption {
+	out := make([]viewOption, 0, len(defaultBreakdowns))
+	for _, kind := range defaultBreakdowns {
+		out = append(out, viewOption{
+			ID:      string(kind),
+			Label:   lang.T("pano.kirilim." + string(kind) + ".baslik"),
+			Help:    lang.T("pano.kirilim." + string(kind) + ".aciklama"),
+			Checked: containsKind(shown, kind),
+		})
+	}
+	return out
 }
 
 // defaultCardOrder is every card, in the order the default view uses.
@@ -110,12 +127,15 @@ func (s *Server) visibilityRows(ctx context.Context, lang *ui.Language) ([]siteV
 func defaultCardOrder() []cardID {
 	out := make([]cardID, 0, len(cards))
 	out = append(out, defaultCards...)
+	var rest []cardID
 	for id := range cards {
 		if !containsCard(out, id) {
-			out = append(out, id)
+			rest = append(rest, id)
 		}
 	}
-	return out
+	// Sorted: a map's order changes between two loads of one form.
+	slices.Sort(rest)
+	return append(out, rest...)
 }
 
 func containsCard(list []cardID, want cardID) bool {

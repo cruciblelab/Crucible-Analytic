@@ -41,9 +41,7 @@ type sitesPage struct {
 
 // sitesHandler is where signing in lands.
 //
-// It lists what this account can reach and nothing else. The analytics
-// cards arrive with group D; until then this page says so rather than
-// showing an empty frame that reads as a fault.
+// It lists what this account can reach and nothing else.
 func (s *Server) sitesHandler(w http.ResponseWriter, r *http.Request, p panel.Principal) {
 	lang := s.language(r)
 	ctx := r.Context()
@@ -56,12 +54,15 @@ func (s *Server) sitesHandler(w http.ResponseWriter, r *http.Request, p panel.Pr
 		return
 	}
 
-	// The known list is what the analytics side has seen collecting.
-	// Nil for now: reading it means calling the read-only API, which
-	// arrives with group D. A superadmin therefore sees sites somebody
-	// has a membership on, and the wizard is still where a brand-new
-	// site is introduced.
-	sites, err := s.Store.Sites(ctx, p, nil)
+	// The sites the beacon accepts, which an operator sees whether or not
+	// anybody is a member of them yet. Everybody else sees theirs.
+	configured, err := s.Store.GetSetting(ctx, panel.KeyBeaconSites, "")
+	if err != nil {
+		s.logger().Error("panel: reading the site list", "err", err)
+		s.Renderer.ErrorIn(w, r, http.StatusInternalServerError, lang)
+		return
+	}
+	sites, err := s.Store.Sites(ctx, p, toStringList(configured))
 	if err != nil {
 		s.logger().Error("panel: listing sites", "err", err)
 		s.Renderer.ErrorIn(w, r, http.StatusInternalServerError, lang)

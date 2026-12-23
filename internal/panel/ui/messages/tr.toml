@@ -305,7 +305,6 @@ telefon_yok = "Telefonuma erişemiyorum"
 [metin.siteler]
 baslik = "Siteler"
 operator_olarak = "İşletmeci"
-kartlar_yakinda = "Analitik kartları henüz eklenmedi; bu ekran şimdilik erişebildiğiniz siteleri listeliyor."
 
 [metin.siteler.bos]
 operator = "Bu kurulumda henüz hiçbir siteye üyelik tanımlanmamış. Site listesini kurulum sihirbazından düzenleyebilirsiniz."
@@ -445,7 +444,7 @@ islem = "İşlemler"
 [metin.uyeler.ekle]
 baslik = "Üye ekle"
 eposta = "E-posta adresi"
-ipucu = "Hesabı varsa doğrudan eklenir. Yoksa tek kullanımlık bir davet bağlantısı üretilir; bağlantı ekranda gösterilir, e-posta ayarlıysa ayrıca gönderilir."
+ipucu = "Tek kullanımlık bir davet bağlantısı üretilir; kişi kabul edince siteyi görür. Bağlantı ekranda gösterilir, e-posta ayarlıysa ayrıca gönderilir."
 sure = "Erişim süresi"
 sure_ipucu = "Süre dolduğunda erişim kendiliğinden biter; kimsenin bir şey yapması gerekmez. Zaten üye olan birini yazarsanız rolü ve süresi bu değerlerle güncellenir. Sahiplik süreli olamaz."
 gonder = "Ekle"
@@ -682,6 +681,7 @@ kaydedilemedi = "Karar kaydedilemedi."
 # gösterirdi.
 
 [metin.pano]
+snippet = "Ölçüm kodunu göster"
 hicbiri = "Bu site için gösterilecek hiçbir blok seçilmemiş. Kartlar ve kırılımlar site ayarlarından açılır."
 # B3g: "bu dönemde hareket yok" diyen beacon kartına eklenir. %s göreli
 # zaman ("3 saat önce", "dün 14:02") ya da tarih; veritabanının saatine
@@ -832,7 +832,7 @@ baslik = "Dönem boyunca hareket"
 aciklama = "Seçilen dönemde günlük hareket. Boş kalan yerler ölçüm eksikliği değil, o aralıkta hareket olmadığı anlamına gelir."
 
 [metin.pano.hata]
-ulasilamiyor = "Sayılar şu an okunamıyor: panel, analitik servisine ulaşamıyor. Veriler eksik değil, henüz gelmedi — servis geri geldiğinde sayfa kendiliğinden dolacak."
+ulasilamiyor = "Sayılar şu an okunamıyor: panel, analitik servisine ulaşamıyor. Veriler eksik değil: servis geri geldiğinde sayfayı yenileyin, sayılar yerinde olacak."
 reddedildi = "Analitik servisi bu paneli tanımadı. Bu bir veri sorunu değil, yapılandırma sorunu: panelin API anahtarının yenilenmesi gerekiyor. Sunucuyu kuran kişiye iletin."
 
 [metin.pano.kart]
@@ -1115,6 +1115,9 @@ gelistirici_gizli = "Teknik ayarlar geliştirici modunda görünür. Hesap sayfa
 liste_ipucu = "Virgülle ayırın."
 parola_etiket = "Geliştirici parolası"
 parola_gerekli = "Bu ayar geliştirici parolası ister."
+
+[metin.ayarlar.snippet]
+baslik = "Bu sitenin ölçüm kodu"
 
 [metin.ayarlar.kaynak]
 varsayilan = "Varsayılan — kimse değiştirmemiş"

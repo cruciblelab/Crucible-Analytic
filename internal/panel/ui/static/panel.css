@@ -824,9 +824,11 @@ code.secret {
 }
 
 /* Wide content scrolls inside its own box rather than pushing the page
-   sideways. */
+   sideways. Positioned, so that a .gizli label in a cell scrolls with the
+   cell: it is absolute, and without this the page grew to hold it. */
 .tablo-kaydir {
   overflow-x: auto;
+  position: relative;
 }
 
 /* Same reasoning as .kart-bos: a section with nothing in it is usually
@@ -1085,6 +1087,14 @@ code.secret {
   display: block;
   width: 100%;
   height: 200px;
+}
+
+/* Below this the horizontal stretch squeezes the dates and numbers too:
+ * the chart scrolls in its box instead. */
+@media (max-width: 640px) {
+  .grafik-cizim {
+    min-width: 560px;
+  }
 }
 
 /* vector-effect keeps the stroke one pixel wide after the horizontal

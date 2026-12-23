@@ -54,6 +54,11 @@ type settingRow struct {
 	Kind string
 	// Enum is the option list for a KindEnum setting.
 	Enum []settingChoice
+	// Choices are the boxes of a setting that picks from what the panel
+	// itself draws: the cards and the breakdowns. A text box asked for
+	// ids the page showed nowhere, accepted anything, and stored names
+	// the dashboard then dropped (PLAN §X5).
+	Choices []viewOption
 	// Min and Max bound a number control. Both zero means unbounded.
 	Min, Max int
 	// UntilChoices are a KindUntil setting's durations, UntilActive is
@@ -154,6 +159,11 @@ type settingsPage struct {
 	// field that recorded a fact nothing used. Sections gave it a job:
 	// it decides which one arrives expanded.
 	Focus string
+
+	// Snippet is the tag this site's pages carry, empty when the panel
+	// was not told where the beacon is. The welcome wizard was the only
+	// page that showed it, and somebody invited never saw that wizard.
+	Snippet string
 
 	// About is the credits and licence block. Built even for a viewer:
 	// see about.go on why it is not gated.
@@ -501,6 +511,13 @@ func (s *Server) authorizeSetting(r *http.Request, lang *ui.Language,
 func parseSettingValue(def panel.Definition, r *http.Request) (any, error) {
 	raw := strings.TrimSpace(r.PostFormValue("deger"))
 
+	switch def.Key {
+	case panel.KeyVisibleCards:
+		return chosen(r, "deger", validCard), nil
+	case panel.KeyVisibleBreakdowns:
+		return chosen(r, "deger", validBreakdown), nil
+	}
+
 	switch def.Kind {
 	case panel.KindBool:
 		// An unchecked checkbox sends nothing at all, which is the one
@@ -592,6 +609,9 @@ func (s *Server) renderSettings(w http.ResponseWriter, r *http.Request, lang *ui
 		}
 		data.Sections = append(data.Sections, section)
 	}
+	if s.BeaconURL != "" {
+		data.Snippet = beaconSnippet(s.BeaconURL, access.SiteID)
+	}
 	data.About = s.aboutFor(lang)
 	page := s.page(r, lang, access, "ayarlar", lang.T("ayarlar.baslik"))
 	page.Site = ui.SiteView{ID: access.SiteID, Name: access.SiteID}
@@ -616,6 +636,7 @@ func (s *Server) renderSettings(w http.ResponseWriter, r *http.Request, lang *ui
 
 // settingRowFor turns one resolved setting into what the template draws.
 func settingRowFor(v panel.SettingView, lang *ui.Language, now time.Time) settingRow {
+	v = inWords(lang, v)
 	def := v.Definition
 	row := settingRow{
 		Key:       string(def.Key),
@@ -653,6 +674,15 @@ func settingRowFor(v panel.SettingView, lang *ui.Language, now time.Time) settin
 		// fact and the one that gets acted on.
 		row.Value = fmt.Sprint(value)
 		row.Editable = false
+	}
+
+	list, _ := v.Value.([]string)
+	dropped := func(string) {}
+	switch def.Key {
+	case panel.KeyVisibleCards:
+		row.Kind, row.Choices = "choices", cardOptions(lang, resolveCards(list, dropped))
+	case panel.KeyVisibleBreakdowns:
+		row.Kind, row.Choices = "choices", breakdownOptions(lang, resolveBreakdowns(list, dropped))
 	}
 
 	for _, option := range def.Enum {

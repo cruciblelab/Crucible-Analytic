@@ -1597,14 +1597,10 @@ access to is **404** (a 403 would confirm it exists, and turn the URL
 into a customer list), while a page your role does not open on a site
 you *can* see is **403**.
 
-Adding a member adds somebody who already has an account. Creating one
-means sending an invitation, which means email — see the scope note
-below.
-
-The dashboard behind all this has arrived, cards and breakdowns both —
-see "The site page" above. What is left in group D is the developer
-layer over the same pages (fingerprints, ASNs, scores, the cross-source
-views), the settings screens, and the owner-facing warning strip.
+Everybody new to a site joins by accepting an invitation, whether or not
+they already have an account: the page shows a single-use link, and mails
+it as well when mail is configured. Somebody with an account accepts it
+while signed in.
 
 ### Languages
 
@@ -1619,8 +1615,12 @@ explanation. Briefly, each file has three sections - `[dil]` (code,
 endonym, text direction), `[bicim]` (the locale's date and unit data)
 and `[metin]` (the sentences).
 
-Two rules are asymmetric on purpose:
+Three rules are asymmetric on purpose:
 
+- **A setting's words live with the setting.** Its name, help and reason
+  are in `internal/panel/settings.go`, in the base language; every other
+  pack says them under `[metin.ayar."<key>"]`, and a test fails for one
+  that is missing or names a setting that is gone.
 - **The base pack owns the key set.** A template naming a key it does
   not define stops the binary from starting.
 - **A translation may be incomplete.** Missing keys fall back to the

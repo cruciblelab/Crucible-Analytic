@@ -137,6 +137,11 @@ type Config struct {
 	BotDataPath string
 	// ServiceURLs maps a service name to its /healthz.
 	ServiceURLs map[string]string
+	// SkipServices leaves the service questions out of the run, for a
+	// caller that answers them another way (the Health page reads the
+	// heartbeats). Clearing ServiceURLs instead said the addresses were
+	// missing on a deployment that had them.
+	SkipServices bool
 	// Roles names the database roles to check grants for.
 	Roles Roles
 	// MinFreeBytes is the free space below which the disk check fails.
@@ -284,10 +289,13 @@ func (c *Checker) Run(ctx context.Context, cfg Config) []CheckResult {
 		checkFreeSpace(map[string]string{"veri": cfg.DataDir, "kayıt": cfg.LogDir}, cfg.MinFreeBytes),
 		c.checkBackups(ctx, cfg.Now),
 	}
-	if len(cfg.ServiceURLs) == 0 {
+	if len(cfg.ServiceURLs) == 0 && !cfg.SkipServices {
 		results = append(results, noServiceURLs())
 	}
 	for _, name := range sortedKeys(cfg.ServiceURLs) {
+		if cfg.SkipServices {
+			break
+		}
 		results = append(results, checkService(ctx, cfg.HTTPClient, name, cfg.ServiceURLs[name]))
 	}
 
@@ -792,7 +800,11 @@ func (c *Checker) checkRetentionPolicies(ctx context.Context) CheckResult {
 	result := CheckResult{
 		ID: "retention.configured", Severity: SeverityRecommended,
 		Label: "Saklama süresi politikaları kurulu mu",
-		Fix:   "Panelden: Ayarlar → Analitik verisi saklama süresi",
+		// The services install the policy at startup and every hour after,
+		// so a missing one is a service that has not run, or one whose
+		// file keeps everything.
+		Fix: "Collector ve beacon politikayı açılışta kendileri kurar: ikisini de başlatın. " +
+			"Süre yapılandırma dosyalarındaki [retention] days değeridir, panelden değişmez.",
 	}
 	if c.pool == nil {
 		return noDatabase(result)
@@ -1273,10 +1285,18 @@ func noServiceURLs() CheckResult {
 }
 
 func checkService(ctx context.Context, client *http.Client, name, url string) CheckResult {
+	// The operator's name for the service, and the unit it stands for:
+	// "api" is what panel.example.toml calls the read API.
+	unit := "crucible-" + name
+	if name == "api" {
+		unit = "crucible-analytics-api"
+	}
 	result := CheckResult{
 		ID: "service." + name, Severity: SeverityRequired,
 		Label: name + " servisi çalışıyor mu",
-		Fix:   fmt.Sprintf("systemctl status crucible-%s && systemctl start crucible-%s", name, name),
+		// Not "status && start": status fails for a stopped unit, so the
+		// start never ran.
+		Fix: fmt.Sprintf("systemctl start %s; systemctl status %s", unit, unit),
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
@@ -1593,7 +1613,10 @@ func ManualSteps(cfg Config) []ManualStep {
 			ID: "proxy", Label: "Web sunucusunda /_ca/ yönlendirmesi",
 			Why: "Beacon'ın sitenin kendi kaynağından sunulması gerekir; bunu yapan " +
 				"yapılandırma sitenin web sunucusunda, bizde değil.",
-			Command: "nginx: location /_ca/ { proxy_pass http://127.0.0.1:8081; }",
+			// The header line is the visitor: without it every one of
+			// them is the web server, one address and one visitor.
+			Command: "nginx: location /_ca/ { proxy_pass http://127.0.0.1:8081; " +
+				"proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for; }",
 		},
 		{
 			ID: "backup", Label: "Yedek dizini",

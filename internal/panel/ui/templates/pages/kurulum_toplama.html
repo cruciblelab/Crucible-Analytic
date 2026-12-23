@@ -3,6 +3,7 @@
 <p>{{t "kurulum.adim.toplama.govde"}}</p>
 {{- with .Data}}
 <p class="kilit" role="note">{{.ConfigNotice}}</p>
+<div class="tablo-kaydir">
 <table>
 <thead><tr>
 <th>{{t "kurulum.adim.toplama.servis"}}</th>
@@ -24,6 +25,7 @@
 {{- end}}
 </tbody>
 </table>
+</div>
 {{- end}}
 {{template "kurulum_gezinme" .}}
 {{end}}

@@ -115,11 +115,10 @@ timezone = "Europe/Istanbul"
 # sürece sihirbaz her kurulumda "panele bildirilmemiş" diyordu.
 bot_data_path = "/var/lib/crucible-analytic/known_bots.json"
 
-# Kurulumun tercih ettiği dil. Kısıt değil tercih: tarayıcısı bu
-# derlemede bulunan başka bir dili isteyen bir okuyucu onu görür — aynı
-# ekipte herkes aynı dili okumuyorsa istenen budur. Burası, tarayıcı
-# sunabildiğimiz bir tercih belirtmediğinde verilecek cevaptır. Boş
-# bırakırsanız kararı tamamen tarayıcı verir.
+# Panelin dili. Yazılıysa herkes paneli bu dilde görür: birinin seçtiği
+# dil, tarayıcının varsayılan listesinden önce gelir. Aynı ekipte herkes
+# aynı dili okumuyorsa boş bırakın; o zaman her okuyucunun tarayıcısı
+# karar verir.
 #
 # Bu derlemedeki diller: tr, en. Yeni dil eklemek,
 # internal/panel/ui/messages/ dizinine bir .toml dosyası koyup yeniden
