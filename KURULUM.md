@@ -1249,6 +1249,12 @@ kendisine yönlendirir.
 Collector'ın önünde bir CDN varsa `X-Real-IP` CDN'in adresidir;
 ziyaretçinin adresi `X-Forwarded-For` zincirindedir.
 
+**Sertifika yenilenince yeniden başlatmak gerekmez.** `cert_file` ve
+`key_file` en geç bir dakikada bir yoklanır, değişmişse yeni gelen
+ziyaretçiye yenisi sunulur. Yeni çift okunamıyorsa eskisi sunulmaya devam
+eder ve log bunu bir kez `ERROR` olarak yazar; en sık sebep, yenilenen
+anahtarı collector'ın kullanıcısının okuyamamasıdır.
+
 ### Collector'ın kararı beacon'a nasıl ulaşır (W2)
 
 Collector **tam vekil kipindeyse** (`mode = "full"`), sitenin web

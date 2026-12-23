@@ -56,7 +56,8 @@ type Server struct {
 	// an HTTPS backend isn't supported yet).
 	BackendAddr string
 	// CertFile and KeyFile are the backend's real TLS certificate/key,
-	// used to terminate client connections.
+	// used to terminate client connections. Read again when they change -
+	// see certificate.
 	CertFile string
 	KeyFile  string
 	Store    ratestore.RateStore
@@ -106,6 +107,8 @@ type Server struct {
 	// shutdownGrace is ShutdownGrace unless a test set it: a test cannot
 	// spend ten real seconds proving that ten seconds are given.
 	shutdownGrace time.Duration
+	// certCheckEvery is CertCheckEvery unless a test set it.
+	certCheckEvery time.Duration
 
 	// lines bounds the log lines a connection or a request can cause.
 	lines logging.Bounded
@@ -164,8 +167,9 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 // Split out from ListenAndServe so tests can serve on an ephemeral (":0")
 // listener and still learn the bound address.
 func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
-	cert, err := tls.LoadX509KeyPair(s.CertFile, s.KeyFile)
-	if err != nil {
+	cert := &certificate{certFile: s.CertFile, keyFile: s.KeyFile,
+		every: orDefault(s.certCheckEvery, CertCheckEvery), logger: s.logger()}
+	if err := cert.load(); err != nil {
 		return fmt.Errorf("fullproxy: load TLS cert/key: %w", err)
 	}
 
@@ -189,7 +193,7 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 	reverseProxy.ErrorLog = s.lines.HTTPErrorLog(s.logger(), slog.LevelWarn)
 
 	tlsConfig := &tls.Config{
-		Certificates: []tls.Certificate{cert},
+		GetCertificate: cert.get,
 		// http.Server's own auto-HTTP/2 setup (triggered from Serve, since
 		// we never set httpServer.TLSConfig below) only prepares it to
 		// *route* an already-negotiated "h2" connection - it does not add
@@ -200,7 +204,7 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 		NextProtos: []string{"h2", "http/1.1"},
 		GetConfigForClient: func(hello *tls.ClientHelloInfo) (*tls.Config, error) {
 			s.captureFingerprint(hello)
-			return nil, nil // fall back to the base Config (Certificates above) unmodified
+			return nil, nil // fall back to the base Config (GetCertificate above) unmodified
 		},
 	}
 	tlsLn := tls.NewListener(&snoopListener{Listener: acceptretry.New(ln, s.logger())}, tlsConfig)
