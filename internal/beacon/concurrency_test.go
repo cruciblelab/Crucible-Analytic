@@ -19,7 +19,15 @@ func TestAHalfSentEventHoldsItsPlaceUnderTheConcurrencyLimit(t *testing.T) {
 	sink := &fakeSink{}
 	s := newTestServer(t, sink)
 	s.Limiter = limiter.New(limiter.Config{MaxConcurrentConnections: 2, Policy: limiter.PolicyFailClosed})
-	srv := httptest.NewServer(s.Handler())
+	// A handler that has begun on the body is past the limiter. Asked this
+	// way and not by posting until one is refused: such a post takes a place
+	// itself, and a half-sent one arriving at that moment was the one refused.
+	reading := make(chan struct{}, 2)
+	handler := s.Handler()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Body = &announcedBody{ReadCloser: r.Body, reading: reading}
+		handler.ServeHTTP(w, r)
+	}))
 	defer srv.Close()
 
 	var finish []func() int
@@ -50,11 +58,15 @@ func TestAHalfSentEventHoldsItsPlaceUnderTheConcurrencyLimit(t *testing.T) {
 	whole := func() int {
 		return post(t, s, body).Code
 	}
-	// The half-sent ones reach the handler on the server's own time.
-	for deadline := time.Now().Add(3 * time.Second); whole() != http.StatusTooManyRequests; time.Sleep(5 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatal("a third request was served while two were still arriving, with a limit of two")
+	for range 2 {
+		select {
+		case <-reading:
+		case <-time.After(10 * time.Second):
+			t.Fatal("a half-sent event never reached the handler's body")
 		}
+	}
+	if got := whole(); got != http.StatusTooManyRequests {
+		t.Fatalf("a third request was answered %d while two were still arriving, with a limit of two", got)
 	}
 	for _, f := range finish {
 		if got := f(); got != http.StatusNoContent {
@@ -66,4 +78,19 @@ func TestAHalfSentEventHoldsItsPlaceUnderTheConcurrencyLimit(t *testing.T) {
 			t.Fatal("the places were never given back")
 		}
 	}
+}
+
+// announcedBody says when its first read begins.
+type announcedBody struct {
+	io.ReadCloser
+	reading chan<- struct{}
+	said    bool
+}
+
+func (b *announcedBody) Read(p []byte) (int, error) {
+	if !b.said {
+		b.said = true
+		b.reading <- struct{}{}
+	}
+	return b.ReadCloser.Read(p)
 }
