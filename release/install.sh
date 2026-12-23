@@ -575,14 +575,51 @@ say "five roles"
 # running installation's configuration files, which this script does not
 # read and must not invalidate.
 declare -A ROLE_PW=()
+
+# password_on_file prints the password a role's configuration file already
+# carries, for a role that is about to be created.
+#
+# A new cluster under an old configuration is a machine being rebuilt from
+# its backups: the files are back and the roles are not. Drawing five new
+# passwords there left five files that could not connect, and five edits by
+# hand between somebody and their recovered site.
+#
+# Not the example's own placeholder, which is a password everybody knows,
+# and nothing a URL would have to escape: what the file means by %40 is not
+# what CREATE ROLE would be given.
+password_on_file() {
+  local entry role file key example pw shipped
+  for entry in "${ROLE_CREDENTIAL[@]}"; do
+    read -r role file key <<<"${entry}"
+    [ "${role}" = "$1" ] || continue
+    pw="$(password_in "${CONF_DIR}/${file}" "${role}" "${key}")"
+    case "${pw}" in ''|*[!A-Za-z0-9._~-]*) return 0 ;; esac
+    example="${file%.toml}.example.toml"
+    [ "${file}" != "collector.toml" ] || example="config.example.toml"
+    for shipped in "${ROOT}/${example}" "${HERE}/../ornek-yapilandirma/${example}"; do
+      [ "${pw}" != "$(password_in "${shipped}" "${role}" "${key}")" ] || return 0
+    done
+    printf '%s' "${pw}"
+  done
+}
+password_in() {
+  [ -f "$1" ] || return 0
+  sed -nE "s|^[[:space:]]*$3[[:space:]]*=[[:space:]]*\"postgres(ql)?://$2:([^@\"]*)@.*|\2|p" "$1" | head -n1
+}
+
 if [ "${DRY_RUN}" -eq 0 ]; then
   for role in collector beacon_writer analytics_reader panel_user schema_admin; do
     if [ -n "$(psql_db -tAc "SELECT 1 FROM pg_roles WHERE rolname = '${role}'")" ]; then
       say "   ${role} already exists, keeping its password"
       continue
     fi
-    pw="$(newsecret)"
-    ROLE_PW["${role}"]="${pw}"
+    pw="$(password_on_file "${role}")"
+    if [ -n "${pw}" ]; then
+      say "   ${role} created with the password its configuration file carries"
+    else
+      pw="$(newsecret)"
+      ROLE_PW["${role}"]="${pw}"
+    fi
     # Quoted through psql's own :'name' substitution rather than pasted
     # into the statement, so a generated password can never be read as
     # SQL. The alphabet above already excludes quotes; this is the belt

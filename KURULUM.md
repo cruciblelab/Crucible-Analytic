@@ -2668,8 +2668,8 @@ COPY ile geri koyuyor, ve isteğin satırında ne olduğunu yazıyor: hangi
 tablo kaç satırla döndü, hangi şemadan, ne kadar sürede.
 
 **Canlı veriye dokunulmuyor ve bu sayfadan dokunulamıyor.** Geri yüklenen
-veritabanını servislerin önüne almak kabukta kalan bir adım, ve öyle
-kalacak: canlının üstüne yazan tek işlem odur, ve panel internete bakan
+veritabanını servislerin önüne almak kabukta kalan bir adım (§ Yeni
+makineye taşıma, 3. adım), ve öyle kalacak: canlının üstüne yazan tek işlem odur, ve panel internete bakan
 yüzeydir.
 
 **Önce yan veritabanını siz oluşturursunuz.** Yükseltici oluşturamaz ve
@@ -2775,6 +2775,100 @@ Kurulum, yapılandırma dosyası, veritabanı gerekmez: dosya kendi
 alıcısını taşıyor. Hedef dizin **boş olmak zorunda**; canlı bir
 `/etc/crucible-analytic` üzerine yazmayı reddeder. Dosya kipleri
 arşivden geri gelir, sahiplikleri gelmez — `chgrp`/`chown` sizde.
+
+### Yeni makineye taşıma: elinizde yalnız iki dosya varken
+
+Makine gitti, elinizde bir **veri yedeği** (iki kümesi de: analitik ve
+panel), bir **sırlar yedeği**, geliştirici parolası ve kullandığınız
+sürümün ya da daha yenisinin paketi var. Aşağıdaki sıra boş bir makineden
+çalışan bir kuruluma götürür. §2'deki PostgreSQL ve TimescaleDB kurulu
+olmalı; komutlar root ile, açılmış paketin dizininden verilir.
+
+Dosyaların ikisi de panelden **inmez**: `/var/lib/crucible-analytic/yedek`
+altından, makine hâlâ dururken, kabukla başka bir yere siz kopyalarsınız.
+Aynı makinede duran bir yedek, makine gittiğinde onunla gider.
+
+**1. Yapılandırmayı geri koyun, sonra kurun.** Sıra önemli: `install.sh`
+var olan dosyaya dokunmaz, ve rolleri dosyaların taşıdığı parolalarla
+oluşturur.
+
+```bash
+./bin/devpass -open /root/sirlar.tar.gz -into /root/kurtarma
+install -d -m 0750 /etc/crucible-analytic
+cp /root/kurtarma/* /etc/crucible-analytic/
+./release/install.sh
+```
+
+Hiçbir servisi başlatmayın. Buraya kadar olan, boş bir veritabanı ve
+doğru yapılandırma.
+
+**2. Yedeği boş bir veritabanına yükleyin.** Canlı veritabanının üstüne
+yazan bir komut yok; yükleme her zaman yan veritabanına yapılır (§ Geri
+yükleme provası, aynı kurallar).
+
+```bash
+sudo -u postgres psql -c "CREATE DATABASE analitik_geri OWNER schema_admin"
+install -o crucible-upgrader -g crucible-upgrader -m 0600 \
+        /root/veri.tar.gz /var/lib/crucible-analytic/yedek/veri.tar.gz
+```
+
+`upgrader.toml`'da `[backup]` altındaki `restore_dsn`, bu veritabanını
+göstermeli. Parola aynı dosyadaki `schema_admin_dsn`'in parolası; satır
+zaten varsa yalnız veritabanı adını değiştirin:
+
+```toml
+[backup]
+restore_dsn = "postgres://schema_admin:PAROLA@localhost:5432/analitik_geri"
+```
+
+```bash
+sudo -u crucible-upgrader /opt/crucible-analytic/bin/upgrader \
+     -config /etc/crucible-analytic/upgrader.toml \
+     -restore /var/lib/crucible-analytic/yedek/veri.tar.gz
+```
+
+Ekrana hangi tablonun kaç satırla döndüğünü yazar. Sayılar beklediğiniz
+gibi değilse burada durun; canlı veritabanı hâlâ boş ve hiçbir şey
+kaybolmadı.
+
+**3. İki veritabanının yerini değiştirin.**
+
+```bash
+sudo -u postgres psql -v ON_ERROR_STOP=1 <<'SQL'
+ALTER DATABASE analytics RENAME TO analytics_bos;
+ALTER DATABASE analitik_geri RENAME TO analytics;
+ALTER DATABASE analytics OWNER TO postgres;
+\c analytics
+DROP TABLE panel_restore_target;
+SQL
+./release/install.sh
+```
+
+`panel_restore_target`, "bu veritabanı bir geri yükleme hedefidir, içi
+silinebilir" diyen işaret. Artık canlı olan veritabanında kalmamalı.
+`install.sh`'ı ikinci kez çalıştırmak yetkileri verir: geri yüklenen
+tablolarda henüz hiçbir servisin izni yok.
+
+**4. Başlatın ve bakın.**
+
+```bash
+systemctl enable --now crucible-collector crucible-beacon \
+                       crucible-analytics-api crucible-panel
+systemctl enable --now crucible-upgrader.timer
+```
+
+Panele eski hesabınızla girin; oturumlar yedeklenmez, hesaplar ve üyelikler
+yedeklenir. Sayılar yerindeyse boş veritabanını silin ve `restore_dsn`
+satırını kaldırın:
+
+```bash
+sudo -u postgres psql -c "DROP DATABASE analytics_bos"
+```
+
+**Sırlar yedeği yoksa** 1. adımda yalnız `install.sh`'ı çalıştırın ve
+§6'yı yeniden yapın — `site_id` ve `sites` eskisiyle **aynı** olmalı. Veri
+geri gelir, ama `ip_hash_key` yenidir: eski satırlardaki adres jetonları
+yenileriyle eşleşmez, ve kayıtlı posta şifresi yeniden yazılmak ister.
 
 ### Disk: Sağlık sayfasındaki Disk bölümü
 

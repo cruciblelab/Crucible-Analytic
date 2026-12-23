@@ -3,10 +3,12 @@ package main
 import (
 	"errors"
 	"fmt"
-	"github.com/cruciblelab/crucible-analytic/internal/schemafiles"
+	"os"
+	"strings"
 	"testing"
 
 	"github.com/cruciblelab/crucible-analytic/internal/backup"
+	"github.com/cruciblelab/crucible-analytic/internal/schemafiles"
 )
 
 // TestOnlyAnUnconfiguredDirectoryLetsAnUpgradeSkipItsBackup.
@@ -86,5 +88,37 @@ func TestTheRestoreSchemaIsTheWholeSchema(t *testing.T) {
 		if got[i].SQL != want.SQL {
 			t.Errorf("%s: the SQL differs from what the build embeds", want.Path)
 		}
+	}
+}
+
+// TestTheGuideFinishesWhatRestoreStarts.
+//
+// -restore ends by naming a heading of the guide, and the step under it
+// that matters most is the one nobody would miss: the database it filled
+// carries the mark "this may be emptied", and it is about to be the live
+// one.
+func TestTheGuideFinishesWhatRestoreStarts(t *testing.T) {
+	guide, err := os.ReadFile("../../KURULUM.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	source, err := os.ReadFile("main.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const heading = "Yeni makineye taşıma"
+	if !strings.Contains(string(source), `KURULUM.md, \"`+heading+`\"`) {
+		t.Fatal("-restore no longer names the heading this test looks for")
+	}
+	_, section, found := strings.Cut(string(guide), "\n### "+heading)
+	if !found {
+		t.Fatalf("KURULUM.md has no heading %q, and -restore sends people to it", heading)
+	}
+	section, _, _ = strings.Cut(section, "\n### ")
+	swap := strings.Index(section, "RENAME TO analytics;")
+	drop := strings.Index(section, "DROP TABLE "+backup.RestoreMarker+";")
+	if swap < 0 || drop < swap {
+		t.Errorf("the procedure must drop %s once the restored database is the live one; "+
+			"while it is there the next restore may empty it", backup.RestoreMarker)
 	}
 }

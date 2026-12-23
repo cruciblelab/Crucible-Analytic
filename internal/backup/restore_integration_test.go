@@ -233,6 +233,115 @@ func TestARealBackupRestoresIntoARealDatabase(t *testing.T) {
 	}
 }
 
+// TestARestoredDatabaseGivesOutIdentifiersNobodyHas.
+//
+// COPY writes the id column and does not move the sequence behind it. So
+// a restored database held accounts 1 to 40 and was about to hand out 1:
+// the first invitation accepted, the first audit row, the first API token
+// all failed on "duplicate key", on the day somebody had just finished
+// recovering from the loss. The row counts were right throughout.
+//
+// Every sequence of every restored table is asked rather than one, and
+// the list comes out of the database, so a table that gains one later is
+// covered.
+func TestARestoredDatabaseGivesOutIdentifiersNobodyHas(t *testing.T) {
+	ctx := context.Background()
+	source := scratchDatabase(t, "ca_yedek_sayac_kaynak")
+	target := sideDatabase(t, "ca_yedek_sayac_hedef")
+
+	// One table with rows, and the rest with none.
+	if _, err := source.Exec(ctx, `
+		INSERT INTO panel_audit_log (actor_kind, actor_label, action, target)
+		SELECT 'system', 'test', 'deneme', '' FROM generate_series(1, 40) AS g`); err != nil {
+		t.Fatal(err)
+	}
+	res, err := backup.Writer{Pool: source, Dir: t.TempDir()}.
+		Write(ctx, "yedek.tar.gz", []string{backup.SetAnalitik, backup.SetPanel})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := backup.RestoreInto(ctx, source, target, res.Path, schemaForRestore(), quiet()); err != nil {
+		t.Fatal(err)
+	}
+
+	rows, err := target.Query(ctx, `
+		SELECT c.relname, a.attname, pg_get_serial_sequence(quote_ident(c.relname), a.attname)
+		  FROM pg_class c JOIN pg_attribute a ON a.attrelid = c.oid
+		 WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r'
+		   AND a.attnum > 0 AND NOT a.attisdropped
+		   AND pg_get_serial_sequence(quote_ident(c.relname), a.attname) IS NOT NULL
+		   AND c.relname = ANY($1)`, backup.SortedTableNames())
+	if err != nil {
+		t.Fatal(err)
+	}
+	type owned struct{ table, column, sequence string }
+	var all []owned
+	for rows.Next() {
+		var o owned
+		if err := rows.Scan(&o.table, &o.column, &o.sequence); err != nil {
+			t.Fatal(err)
+		}
+		all = append(all, o)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if len(all) < 5 {
+		t.Fatalf("only %v have a sequence; this measured almost nothing", all)
+	}
+	for _, o := range all {
+		var highest, next int64
+		if err := target.QueryRow(ctx, fmt.Sprintf(
+			`SELECT COALESCE(max(%s), 0) FROM %s`, o.column, o.table)).Scan(&highest); err != nil {
+			t.Fatal(err)
+		}
+		if err := target.QueryRow(ctx, `SELECT nextval($1::text::regclass)`, o.sequence).Scan(&next); err != nil {
+			t.Fatal(err)
+		}
+		if next != highest+1 {
+			t.Errorf("%s holds ids up to %d and the next one handed out is %d", o.table, highest, next)
+		}
+	}
+}
+
+// TestAnUnreadableFileLeavesTheLastRestoreAlone.
+//
+// The file used to be opened after the target had been emptied, so a
+// mistyped path on the second try cost the restore that had worked.
+func TestAnUnreadableFileLeavesTheLastRestoreAlone(t *testing.T) {
+	ctx := context.Background()
+	source := scratchDatabase(t, "ca_yedek_yanlis_kaynak")
+	target := sideDatabase(t, "ca_yedek_yanlis_hedef")
+	dir := t.TempDir()
+	if _, err := source.Exec(ctx, `INSERT INTO panel_audit_log
+		(actor_kind, actor_label, action, target) VALUES ('system', 'test', 'deneme', '')`); err != nil {
+		t.Fatal(err)
+	}
+	res, err := backup.Writer{Pool: source, Dir: dir}.
+		Write(ctx, "yedek.tar.gz", []string{backup.SetPanel})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := backup.RestoreInto(ctx, source, target, res.Path, schemaForRestore(), quiet()); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dir+"/bozuk.tar.gz", []byte("not an archive"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{dir + "/yok.tar.gz", dir + "/bozuk.tar.gz"} {
+		if _, err := backup.RestoreInto(ctx, source, target, path, schemaForRestore(), quiet()); err == nil {
+			t.Fatalf("%s was restored", path)
+		}
+		var kept int
+		if err := target.QueryRow(ctx, `SELECT count(*) FROM panel_audit_log`).Scan(&kept); err != nil {
+			t.Fatal(err)
+		}
+		if kept != 1 {
+			t.Fatalf("%s could not be read, and the target was emptied for it", path)
+		}
+	}
+}
+
 // The refusal that matters more than the feature.
 //
 // Pointing restore_dsn at the live database would destroy everything

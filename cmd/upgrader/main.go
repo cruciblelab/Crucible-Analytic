@@ -24,7 +24,8 @@
 //
 // Run with -once to do a single pass, which is what the timer uses, or
 // with no flag to poll on the configured interval, which is what the
-// Docker entry point uses where there is no timer.
+// Docker entry point uses where there is no timer. -restore does neither:
+// it puts a backup file into the side database and exits.
 package main
 
 import (
@@ -32,6 +33,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -65,6 +67,8 @@ func main() {
 	showVersion := flag.Bool("version", false, "print the build version and exit")
 	schemaVersion := flag.Bool("schema-version", false,
 		"print the schema version and fingerprint this build carries, then exit")
+	restoreFile := flag.String("restore", "",
+		"put this backup file into the empty database [backup] restore_dsn names, then exit")
 	flag.Parse()
 
 	if *showVersion {
@@ -239,6 +243,23 @@ func main() {
 		defer restorePool.Close()
 	}
 
+	// A file from another machine, for the machine that replaces it.
+	//
+	// A flag rather than a row in the queue: the row names a backup in
+	// this machine's catalogue, and a new machine has none. It is the
+	// shell's and stays the shell's - the panel cannot name a path.
+	//
+	// Same target and same refusals as the button. Whoever has a shell
+	// can destroy the live database without this; what they must not be
+	// able to do is destroy it by mistyping a DSN.
+	if *restoreFile != "" {
+		if err := restoreFromShell(ctx, pool, restorePool, *restoreFile, os.Stdout, logger); err != nil {
+			logger.Error("upgrader: the restore did not finish", "err", err)
+			os.Exit(1)
+		}
+		return
+	}
+
 	backups := backup.Runner{
 		Pool: pool,
 		Dir:  cfg.Backup.Dir,
@@ -343,6 +364,25 @@ func main() {
 			_ = runOnce(ctx, a, checker, runner, backups, logger)
 		}
 	}
+}
+
+// restoreFromShell is -restore: one file into the side database, and
+// what came back on the screen of whoever ran it.
+func restoreFromShell(ctx context.Context, live, target *pgxpool.Pool, path string,
+	out io.Writer, logger *slog.Logger) error {
+
+	report, err := backup.RestoreInto(ctx, live, target, path, schemaFiles(), logger)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "restored %d rows into %s in %s\n",
+		report.Rows(), report.Database, report.Took.Round(time.Second))
+	for _, t := range report.Tables {
+		fmt.Fprintf(out, "  %-24s %d\n", t.Table, t.Rows)
+	}
+	fmt.Fprintf(out, "nothing reads %s yet; KURULUM.md, \"Yeni makineye taşıma\", has the swap\n",
+		report.Database)
+	return nil
 }
 
 // runOnce does one pass and reports whether it failed.

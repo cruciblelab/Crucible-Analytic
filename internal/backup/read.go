@@ -175,8 +175,53 @@ func Restore(ctx context.Context, pool *pgxpool.Pool, path string) ([]Restored, 
 				"restored and is missing rows is worse than one that is obviously not",
 				name, t.Rows, copied)
 		}
+		if err := advanceSequences(ctx, pool, name); err != nil {
+			return out, err
+		}
 	}
 	return out, nil
+}
+
+// advanceSequences puts a restored table's sequences behind its rows.
+//
+// COPY writes the id column and leaves the sequence that feeds it where
+// it was, which in a freshly built database is the start. The next row
+// anybody inserts then asks for an id that is taken, and fails.
+//
+// The columns come from the catalogue rather than from a list here, so a
+// table that gains an identity later is right the day it does.
+func advanceSequences(ctx context.Context, pool *pgxpool.Pool, table string) error {
+	rows, err := pool.Query(ctx, `
+		SELECT a.attname, pg_get_serial_sequence(quote_ident($1::text), a.attname)
+		  FROM pg_attribute a
+		 WHERE a.attrelid = quote_ident($1::text)::regclass
+		   AND a.attnum > 0 AND NOT a.attisdropped
+		   AND pg_get_serial_sequence(quote_ident($1::text), a.attname) IS NOT NULL`, table)
+	if err != nil {
+		return fmt.Errorf("backup: finding the sequences of %s: %w", table, err)
+	}
+	defer rows.Close()
+	owned := map[string]string{}
+	for rows.Next() {
+		var column, sequence string
+		if err := rows.Scan(&column, &sequence); err != nil {
+			return fmt.Errorf("backup: finding the sequences of %s: %w", table, err)
+		}
+		owned[column] = sequence
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("backup: finding the sequences of %s: %w", table, err)
+	}
+	for column, sequence := range owned {
+		// false: the value given is the next one handed out, which is also
+		// the right thing to say about a table that came back empty.
+		if _, err := pool.Exec(ctx, fmt.Sprintf(
+			`SELECT setval($1::text::regclass, COALESCE((SELECT max(%s) FROM %s), 0) + 1, false)`,
+			pgx.Identifier{column}.Sanitize(), pgx.Identifier{table}.Sanitize()), sequence); err != nil {
+			return fmt.Errorf("backup: moving %s past the rows of %s: %w", sequence, table, err)
+		}
+	}
+	return nil
 }
 
 // tableOfEntry turns "data/traffic_snapshots.copy" into the table name.

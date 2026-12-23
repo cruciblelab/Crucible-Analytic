@@ -207,6 +207,14 @@ func RestoreInto(ctx context.Context, live, target *pgxpool.Pool, path string,
 		return report, err
 	}
 
+	// Opened before the target is emptied, not after: a mistyped path
+	// must not cost the last restore that worked.
+	m, err := ReadManifest(path)
+	if err != nil {
+		return report, fmt.Errorf("%w. Nothing was touched", err)
+	}
+	report.SchemaOfFile = m.SchemaVersion
+
 	// Everything below this line destroys the target.
 	log.Warn("backup: wiping the restore database", "database", name)
 	if err := wipe(ctx, target); err != nil {
@@ -243,11 +251,6 @@ func RestoreInto(ctx context.Context, live, target *pgxpool.Pool, path string,
 		return report, err
 	}
 
-	m, err := ReadManifest(path)
-	if err != nil {
-		return report, err
-	}
-	report.SchemaOfFile = m.SchemaVersion
 	if m.SchemaVersion != schemaver.Version {
 		log.Warn("backup: restoring a backup from another schema",
 			"file", m.SchemaVersion, "build", schemaver.Version)
