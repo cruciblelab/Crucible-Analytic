@@ -256,10 +256,10 @@ func TestMailProbeViewKeepsTheServerApartFromUs(t *testing.T) {
 			Err:    errNotAccepted,
 		})
 		// The detail still shows - it is the most useful line on the
-		// page - but it arrived through Detail rather than ServerSaid,
-		// and nothing above it claims a server said it.
-		if !strings.Contains(view.ServerSaid, "connection refused") {
-			t.Errorf("the detail was lost: %q", view.ServerSaid)
+		// page - but not under the server's name. It used to: the page
+		// quoted a server that had never answered.
+		if view.ServerSaid != "" || !strings.Contains(view.Detail, "connection refused") {
+			t.Errorf("server said %q, detail %q", view.ServerSaid, view.Detail)
 		}
 		if view.Reached {
 			t.Error("Reached is true for a refused connection")
@@ -275,6 +275,13 @@ func TestMailProbeViewKeepsTheServerApartFromUs(t *testing.T) {
 		}
 		if view.SuggestedEncLabel == "" {
 			t.Error("the suggestion has no label for the encryption mode")
+		}
+	})
+
+	t.Run("a server that asked for no password was not signed in to", func(t *testing.T) {
+		view := mailProbeViewFor(lang, cfg, mail.Probe{Reached: true, Anonymous: true, Stage: mail.StageDone})
+		if !view.OK || view.Headline != lang.T("posta.sonuc.kimliksiz") {
+			t.Errorf("view = %+v", view)
 		}
 	})
 

@@ -26198,7 +26198,8 @@ yazıldı ama varsayılanı kapalı, yani kural sahip açana kadar aynı.
 
 ### Ölçülmeyenler
 
-Bu makinede systemd (PID 1), gerçek SMTP ve GitHub Actions yok. Birim
+Bu makinede systemd (PID 1), gerçek SMTP ve GitHub Actions yok (SMTP
+ertesi gün kuruldu: "E-posta gerçek bir sunucuyla sınanır"). Birim
 değişiklikleri vekil betiklerle sınandı; elektrik kesintisi `SIGKILL` ile
 taklit edildi. "Docker sunucusu yok" da yazıyordu ve yanlıştı: kurulu ama
 başlatılmamıştı. Başlatılınca konteyner yolunda üç kusur çıktı, en ağırı
@@ -26244,3 +26245,47 @@ sahip kilitlenirse kurtarma sunucudaki bir komut olsun.
 
 Ders: "kimse geçemiyor" diye yazdığım iki cümle komutu bir kez
 çalıştırınca düştü. Bir şeyin **yapılamadığını** yazmak da ölçüm ister.
+
+## E-posta gerçek bir sunucuyla sınanır (2026-12-24)
+
+Sahibin sorusu: *"e posta sunucusunu kendi içinde simüle edecek şekilde
+denenebilir mi ya da kendi içinde direk"*. İki ayrı soru, iki ayrı cevap.
+
+**Denenebilir, ve artık deneniyor.** `internal/mail/realserver_test.go`
+geçici bir dizinde gerçek Postfix ve Dovecot kuruyor, yedi ayrı kapı açıyor
+(her biri bir sağlayıcı türü), panelin istemcisini hepsinden geçirip
+iletiyi alıcının kutusundan okuyor. Makinenin kendi posta kurulumuna
+dokunmuyor. Her gece CI'da koşuyor.
+
+**Ürünün içine posta sunucusu konmuyor.** Ürünün postaya ihtiyacı yok:
+davet, devir ve kurtarma bağlantısı ekranda duruyor, e-posta ikinci kopya.
+İçeriden gönderim ise çoğu VDS'te kapalı olan 25. kapıyı, SPF ve DKIM
+kaydını, temiz bir IP geçmişini ister; bunlar yoksa ileti spam'e düşer ve
+kimse öğrenmez. Üstüne internete açık bir süreç daha eklerdi.
+
+- **Yanımızda yazdığımız sahte sunucu bizim gibi düşünüyordu.** Reddi
+  istemcinin beklediği adımda söylüyor, yalnız PLAIN sunuyor, kendini
+  "localhost" diye tanıtana itiraz etmiyordu. Gerçeği üçünü de yapıyor.
+  Sahte sunucu silinmedi: hızlı, ve her satırı denetleyebiliyoruz. Ama ne
+  söyleyeceğini artık gerçeği belirliyor.
+- **Tanı adıma, hata türüne ve koda bakıyor, metne değil.** Kural aynı
+  kaldı, kod eklendi: RFC 3463 kodları standart, cümleler değil.
+- **Bilinmeyen "bilinmiyor" diye yazılıyor.** Kodu olmayan bir ret artık
+  "alıcı" demiyor, "sunucu isteği reddetti" diyor ve sunucunun cümlesini
+  gösteriyor. Yanlış bir isim, isimsizden pahalı: doğru olan adres
+  defalarca kontrol edilir.
+- **Parola yalnız sunucunun istediği yolla gidiyor.** Yol yoksa hiç
+  gitmiyor. Eskiden PLAIN sunmayan sunucuya da PLAIN yollanıyordu: şifreli
+  bağlantıda ama sunucunun istemediği bir komutla.
+- **Bekleme süresi uzatılmadı.** Dovecot birkaç farklı yanlış paroladan
+  sonra doğrusunu da on beş saniyeye kadar bekletiyor. Süreyi uzatmak her
+  ulaşılamayan sunucuda herkesi bekletirdi; sayfa bunun yerine bir dakika
+  beklemesini söylüyor. Ölçülen: doğru parola son yanlıştan 20 saniye
+  sonra hâlâ bekletiliyordu, bir dakika sonra 0,1 saniyede geçti.
+
+Ölçülmeyen: gerçek bir Microsoft 365 ya da Google hesabı. Microsoft'un hangi
+yolları sunduğunu bu makineden göremedim, belgesinden yazdım.
+
+Ders: aynı hata üç kez kendi düzeneğimde çıktı (arka plana geçen sunucu
+çıktı borusunu açık tutuyor, borunun bitmesini bekleyen asılıyor). Sunucu
+başlatan komutun çıktısı boruya değil dosyaya gider.

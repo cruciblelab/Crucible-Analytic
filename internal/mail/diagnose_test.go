@@ -8,7 +8,9 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"io"
 	"os"
+	"syscall"
 	"testing"
 )
 
@@ -82,15 +84,65 @@ var diagnosisCases = []struct {
 		name: "certificate issued for another name",
 		probe: Probe{Reached: true, Stage: StageTLS,
 			Err: fmt.Errorf("handshake: %w", x509.HostnameError{Host: "smtp.ornek.com"})},
-		want: DiagTLSFailed,
+		want: DiagWrongName,
 	},
 	{
 		// Not a certificate problem and not a plaintext port either -
-		// a protocol version or cipher mismatch. Still a TLS failure,
-		// and still not something to report as a bad password.
+		// a protocol version or cipher mismatch. The page shows the
+		// detail; a sentence about the certificate would be a guess.
 		name:  "handshake refused for another reason",
 		probe: Probe{Reached: true, Stage: StageTLS, Err: errors.New("tls: protocol version not supported")},
-		want:  DiagTLSFailed,
+		want:  DiagOther,
+	},
+	{
+		// A real Postfix whose login service was down did this, and the
+		// page said the certificate was not trusted.
+		name:  "hung up during the handshake",
+		probe: Probe{Reached: true, Stage: StageTLS, Err: fmt.Errorf("handshake: %w", syscall.ECONNRESET)},
+		want:  DiagDropped,
+	},
+	{
+		name: "hung up while signing in",
+		probe: Probe{Reached: true, Stage: StageAuth, TLS: EncryptionSTARTTLS,
+			AuthOffered: []string{"PLAIN"}, Err: fmt.Errorf("auth: %w", io.EOF)},
+		want: DiagDropped,
+	},
+	{
+		// A Postfix that fails to start its smtpd accepts the connection
+		// and closes it. The other way round, a TLS port asked for a
+		// greeting, waits: it is silence that means the wrong port.
+		name:  "hung up before the greeting",
+		probe: Probe{Reached: true, Stage: StageGreeting, Err: fmt.Errorf("greeting: %w", io.EOF)},
+		want:  DiagDropped,
+	},
+	{
+		name:  "turned away at the door",
+		probe: Probe{Reached: true, Stage: StageGreeting, ServerCode: 554, ServerSaid: "5.7.1 blocked", Err: errors.New("554")},
+		want:  DiagRefused,
+	},
+	{
+		name: "login service down for the moment",
+		probe: Probe{Reached: true, Stage: StageAuth, TLS: EncryptionSTARTTLS, AuthOffered: []string{"PLAIN"},
+			ServerCode: 454, ServerSaid: "4.7.0 Temporary authentication failure", Err: errors.New("454")},
+		want: DiagTemporary,
+	},
+	{
+		name: "greylisted",
+		probe: Probe{Reached: true, Stage: StageRecipient, TLS: EncryptionSTARTTLS, Authenticated: true,
+			ServerCode: 450, ServerSaid: "4.2.0 Greylisted", Err: errors.New("450")},
+		want: DiagTemporary,
+	},
+	{
+		name: "no password mechanism offered",
+		probe: Probe{Reached: true, Stage: StageAuth, TLS: EncryptionSTARTTLS,
+			Err: fmt.Errorf("auth: %w", ErrNoPasswordAuth)},
+		want: DiagNoSignIn,
+	},
+	{
+		name: "wants credentials that were left empty",
+		probe: Probe{Reached: true, Stage: StageSender, TLS: EncryptionSTARTTLS, Anonymous: true,
+			ServerCode: 530, ServerSaid: "5.7.0 Authentication Required", Err: errors.New("530")},
+		want: DiagAuthRequired,
 	},
 	{
 		name:  "TLS handshake timed out",
@@ -106,7 +158,7 @@ var diagnosisCases = []struct {
 	{
 		name: "only OAuth offered",
 		probe: Probe{Reached: true, Stage: StageAuth, TLS: EncryptionSTARTTLS,
-			AuthOffered: []string{"XOAUTH2"}, Err: errors.New("504 unrecognized")},
+			AuthOffered: []string{"XOAUTH2"}, Err: fmt.Errorf("auth: %w", ErrNoPasswordAuth)},
 		want: DiagNeedsOAuth,
 	},
 	{
@@ -125,7 +177,7 @@ var diagnosisCases = []struct {
 		name: "authentication timed out",
 		probe: Probe{Reached: true, Stage: StageAuth, TLS: EncryptionSTARTTLS,
 			AuthOffered: []string{"PLAIN"}, Err: fmt.Errorf("auth: %w", timedOut)},
-		want: DiagTimeout,
+		want: DiagSlowAuth,
 	},
 	{
 		name: "sender refused",
@@ -136,8 +188,23 @@ var diagnosisCases = []struct {
 	{
 		name: "recipient refused",
 		probe: Probe{Reached: true, Stage: StageRecipient, TLS: EncryptionSTARTTLS,
-			Authenticated: true, ServerCode: 550, Err: errors.New("550 no such user")},
+			Authenticated: true, ServerCode: 550, ServerSaid: "5.1.1 no such user", Err: errors.New("550")},
 		want: DiagRecipientRefused,
+	},
+	{
+		// Postfix holds every refusal until RCPT, so the step does not
+		// say whom it is about. These are its own words for a sender the
+		// account may not use.
+		name: "sender refused at the recipient step",
+		probe: Probe{Reached: true, Stage: StageRecipient, TLS: EncryptionSTARTTLS, Authenticated: true, ServerCode: 553,
+			ServerSaid: "5.7.1 <mudur@ornek.com>: Sender address rejected: not owned by user", Err: errors.New("553")},
+		want: DiagRefused,
+	},
+	{
+		name: "sender refused at the recipient step, by code",
+		probe: Probe{Reached: true, Stage: StageRecipient, TLS: EncryptionSTARTTLS, Authenticated: true, ServerCode: 550,
+			ServerSaid: "5.1.8 sender domain not found", Err: errors.New("550")},
+		want: DiagSenderRefused,
 	},
 	{
 		name: "message refused",

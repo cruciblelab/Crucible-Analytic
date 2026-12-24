@@ -57,10 +57,9 @@
 // No DKIM signing. Every real SMTP provider signs already, and half a
 // DKIM implementation is worse than trusting theirs.
 //
-// No OAuth. net/smtp offers PLAIN and CRAM-MD5 and nothing else, and
-// pretending otherwise would mean shipping an XOAUTH2 implementation
-// nobody here can test against a real tenant. Instead Probe *recognises*
-// a server that wants OAuth and says so by name.
+// No OAuth: it would mean shipping an XOAUTH2 implementation nobody here
+// can test against a real tenant. Instead Probe *recognises* a server that
+// wants OAuth and says so by name.
 package mail
 
 import (
@@ -251,6 +250,10 @@ var ErrNotConfigured = errors.New("mail: no SMTP account is configured")
 // encrypted, so no AUTH command was issued.
 var ErrWouldSendPasswordInClear = errors.New("mail: the connection is not encrypted, so the password was not sent")
 
+// ErrNoPasswordAuth means credentials are configured and the server offers
+// no way of taking a password that this package speaks.
+var ErrNoPasswordAuth = errors.New("mail: the server offers no password mechanism, so the password was not sent")
+
 // tlsConfigFor builds the client TLS configuration for a host.
 //
 // A package variable so the tests can trust their own certificate
@@ -359,6 +362,9 @@ func (c Config) dial() (*smtp.Client, Probe, error) {
 
 	p.Stage = StageGreeting
 	client, err := smtp.NewClient(conn, c.Host)
+	if err == nil {
+		err = client.Hello(helloName(conn.LocalAddr()))
+	}
 	if err != nil {
 		conn.Close()
 		p.Err = fmt.Errorf("mail: the server did not greet us: %w", err)
@@ -406,7 +412,11 @@ func (c Config) authenticate(client *smtp.Client, p *Probe) error {
 		return p.Err
 	}
 
-	auth := smtp.PlainAuth("", c.Username, c.Password, c.Host)
+	auth := c.authFor(p.AuthOffered)
+	if auth == nil {
+		p.Err = ErrNoPasswordAuth
+		return p.Err
+	}
 	if err := client.Auth(auth); err != nil {
 		p.Err = fmt.Errorf("mail: authenticating as %s: %w", c.Username, err)
 		p.note(err)

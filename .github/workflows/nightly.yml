@@ -42,6 +42,10 @@
 #             only run on one that is thrown away afterwards, and a runner
 #             is the one such machine this project has. See NOTES,
 #             "V systemd altında".
+#
+#   mail      Sending through a real Postfix and Dovecot, which needs both
+#             installed and root to start them. See NOTES, "E-posta gerçek
+#             bir sunucuyla sınanır".
 name: nightly
 
 on:
@@ -551,3 +555,27 @@ jobs:
             CA_SYSTEMD_DIST="${PWD}/dist" \
             CA_SUPERUSER_DSN=postgres://postgres:postgres@localhost:5432/postgres \
             ./systemd.test -test.v -test.timeout 20m
+
+  # Every way an SMTP account can be wrong, against servers people really
+  # run. The unit tests talk to a server written beside them, which replies
+  # the way the client expects; the first real one found six faults it had
+  # not shown.
+  mail:
+    name: outgoing mail through a real Postfix
+    # Not -latest: Dovecot 2.4 reads a different configuration file.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: a mail server to send through
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y postfix dovecot-core
+      # Compiled as the runner and run as root, as the systemd job is.
+      - name: the suite, as root
+        run: |
+          go test -c -tags mailserver -o mail.test ./internal/mail/
+          sudo ./mail.test -test.run RealPostfix -test.v -test.timeout 5m

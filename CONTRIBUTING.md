@@ -103,7 +103,7 @@ gofmt -l .
 go build ./... && go vet ./...
 go test -count=1 -race ./...
 CA_BROWSER_TEST=1 go test -tags integration -race -count=1 ./...
-for tag in loadtest network release e2e docker systemd; do go vet -tags "$tag" ./...; done
+for tag in loadtest network release e2e docker systemd mailserver; do go vet -tags "$tag" ./...; done
 gosec    ... | go run ./internal/sast/cmd/sastdiff    -report gosec.json
 deadcode ... | go run ./internal/sast/cmd/deadcodediff -report deadcode.txt
 ```
@@ -132,6 +132,15 @@ whoever thinks to look at the workflow file.
 export CA_SUPERUSER_DSN="postgres://postgres@localhost:5432/postgres"
 go test -tags e2e    -count=1 -timeout 20m ./e2e/   # the tarball install
 go test -tags docker -count=1 -timeout 30m ./e2e/   # the image and compose
+```
+
+The mail suite needs root and two packages, `postfix` and `dovecot-core`
+(2.3). It runs both from a temporary directory on ports of its own and
+leaves the machine's mail setup alone:
+
+```
+go test -c -tags mailserver -o mail.test ./internal/mail/
+sudo ./mail.test -test.run RealPostfix -test.v      # about 20 seconds
 ```
 
 **The systemd suite is not in that list on purpose.** `-tags systemd`

@@ -45,8 +45,8 @@ elli site). Üçüncüsü en katı kuralları koyar:
 
 *Son güncelleme: 2026-12-24. Bu bölüm her turun sonunda güncellenir.*
 
-**Rakamlar** *(ölçüldü, aynı gün)*: 408 commit · 61 iç paket · 7 ikili (beş servis,
-iki araç) · 507 test dosyası, 2.418 test · test dışı 77.650 satır Go, testlerde 136.235.
+**Rakamlar** *(ölçüldü, aynı gün)*: 409 commit · 61 iç paket · 7 ikili (beş servis,
+iki araç) · 508 test dosyası, 2.423 test · test dışı 77.814 satır Go, testlerde 136.813.
 
 **Çalışan zincir:** paket ya da konteyner kurulumu → sihirbaz → devir →
 giriş ve ikinci faktör → pano, kırılımlar, teknik görünüm → ayarlar,
@@ -122,7 +122,7 @@ Boy: **S** bir oturumdan az, **M** bir-iki oturum, **L** daha uzun.
 | # | İş | Boy | Kim |
 |---|---|---|---|
 | 1 | `main`'i ileri sarmak: gecelik koşu orada 11 Aralık'tan beri kırmızı, düzeltmesi bu dalda | S | **sen**, karar 1 |
-| 2 | X13 — canlı deneme: gerçek SMTP, ekran okuyucu, elli site | M | ben, ortamı senden |
+| 2 | X13 — canlı deneme: ekran okuyucu, elli site | M | ben, ortamı senden |
 | 3 | O4 — 90 günlük görünümün son yavaş uçları | L | karar 3, sonra ben |
 | 4 | Z5 — sıkıştırma sırasında düşen olaylar | M | karar 6, sonra ben |
 | 5 | Z3 — okuma yolunda kabul denetimi | M | karar 2, sonra ben |
@@ -629,9 +629,13 @@ kullandığı yerde üretim paketinde duruyor. İşlev yayımlanmış bir şemad
 olduğu için kaldırılması bir şema sürümü ister.
 
 #### X13 — Gerçek ortamda denenmeyenler
-Kalan üçü: gerçek bir SMTP sunucusu; ekran okuyucuyla panel; bir panelde
-elli site. Sayfalar kendi testlerinden geçiyor, ama birer canlı deneme
+Kalan ikisi: ekran okuyucuyla panel; bir panelde elli site. Sayfalar kendi testlerinden geçiyor, ama birer canlı deneme
 ister (W grubunu açan canlı deneme on bir kusur bulmuştu).
+
+E-posta yapıldı *(2026-12-24, gerçek Postfix ve Dovecot'la)*: dokuz
+kusur, hepsi düzeldi, ve deneme her gece kendini tekrarlıyor
+([ayrıntı](docs/gecmis/plan-X.md)). Denenmeyen: gerçek bir sağlayıcının
+(Microsoft 365, Google) kendi sunucusu, orada hesap ister.
 
 Docker yarısı yapıldı *(2026-12-23, gerçek sunucuda)*: v0.24.0+L4'ten
 yükseltme, yan yana iki yığın, öndeki vekil, dışarıdan gelen ziyaretçinin

@@ -98,6 +98,22 @@ komutu parolasız çalışmaz; kilitlendiğiniz gün değil bugün tanımlayın.
 - Aynı adrese iki bağlantı üretilip biri kullanılınca öbürü artık açık
   görünmüyor. Eskiden sayfası açılıyor, parola aldıktan sonra düşüyordu.
 
+### E-posta: gerçek bir posta sunucusunda denendi
+
+**Kuran kişinin yapması gereken:** hiçbir şey. E-posta göndermeyi
+denediyseniz ve "parola kabul edilmedi" deyip bıraktıysanız, yeniden
+deneyin.
+
+- Yalnız `LOGIN` ya da `CRAM-MD5` ile giriş veren sunuculara hiç
+  gönderilemiyordu ve sayfa parolayı suçluyordu. Artık gönderiyor.
+- Kendini tam adla tanıtmayanı reddeden sunuculara da gönderiyor.
+- Sınama sonucu her durumda "ulaşıldı, şifreli, doğrulandı" yazıyordu,
+  hiçbir şeye bağlanamadığında bile. Artık her biri evet ya da hayır.
+- Yanlış sebep söyleyen altı durum düzeldi: izin verilmeyen gönderen,
+  başka ada ait sertifika, parola girişi olmayan port, geçici ret, yarıda
+  kapanan bağlantı, birkaç yanlış denemeden sonra bekletilen doğru parola.
+- Kurulum kılavuzunda e-posta bölümü (KURULUM §12).
+
 ### Davet ve devir: siteye herkes kendi hesabıyla, kendi kabulüyle giriyor
 
 **Kuran kişinin yapması gereken:** şema yükseltmesi (24, yukarıda).

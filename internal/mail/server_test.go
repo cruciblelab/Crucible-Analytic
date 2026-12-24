@@ -2,12 +2,15 @@ package mail
 
 import (
 	"bufio"
+	"crypto/hmac"
+	"crypto/md5"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/base64"
+	"encoding/hex"
 	"math/big"
 	"net"
 	"strings"
@@ -42,6 +45,11 @@ type serverConfig struct {
 	// refuseSender, refuseRecipient and refuseData reproduce the three
 	// post-authentication rejections that actually happen.
 	refuseSender, refuseRecipient, refuseData bool
+	// rcptReply answers RCPT with this line instead, and greeting is the
+	// banner.
+	rcptReply, greeting string
+	// dropAt hangs up on this command without a word.
+	dropAt string
 	// silentGreeting accepts the connection and never says anything,
 	// which is what plain TCP to a TLS-only port looks like.
 	silentGreeting bool
@@ -59,6 +67,7 @@ type fakeServer struct {
 	mu       sync.Mutex
 	received []string // full message bodies accepted
 	auths    []string // raw AUTH command lines, in order
+	hellos   []string // the names clients gave in EHLO, in order
 }
 
 // startServer runs a fake SMTP server until the test ends, and points
@@ -195,7 +204,18 @@ func (s *fakeServer) handle(conn net.Conn) {
 	r := bufio.NewReader(conn)
 	write := func(line string) { _, _ = conn.Write([]byte(line + "\r\n")) }
 
-	write("220 test.local ESMTP fake")
+	greeting := "220 test.local ESMTP fake"
+	if s.cfg.greeting != "" {
+		greeting = s.cfg.greeting
+	}
+	write(greeting)
+	// challenge sends one AUTH prompt and reads the answer to it.
+	challenge := func(prompt string) string {
+		write("334 " + base64.StdEncoding.EncodeToString([]byte(prompt)))
+		line, _ := r.ReadString('\n')
+		raw, _ := base64.StdEncoding.DecodeString(strings.TrimRight(line, "\r\n"))
+		return string(raw)
+	}
 
 	var authed bool
 	for {
@@ -206,8 +226,14 @@ func (s *fakeServer) handle(conn net.Conn) {
 		line = strings.TrimRight(line, "\r\n")
 		verb, rest, _ := strings.Cut(line, " ")
 
+		if s.cfg.dropAt != "" && strings.EqualFold(verb, s.cfg.dropAt) {
+			return
+		}
 		switch strings.ToUpper(verb) {
 		case "EHLO", "HELO":
+			s.mu.Lock()
+			s.hellos = append(s.hellos, rest)
+			s.mu.Unlock()
 			write("250-test.local")
 			if s.cfg.offerSTARTTLS {
 				write("250-STARTTLS")
@@ -239,27 +265,39 @@ func (s *fakeServer) handle(conn net.Conn) {
 			mech, payload, _ := strings.Cut(rest, " ")
 			// A real server refuses a mechanism it did not advertise, and
 			// this has to be reproduced rather than assumed: net/smtp's
-			// plainAuth.Start ignores the advertised list entirely
-			// (smtp.go passes it in, auth.go never reads it), so the
-			// client sends AUTH PLAIN to a server offering only XOAUTH2.
-			// A fake that accepted it would authenticate happily against
-			// a Microsoft 365 tenant that would have refused.
+			// plainAuth.Start ignores the advertised list entirely.
 			if !s.offers(mech) {
 				write("504 5.7.4 unrecognized authentication type")
 				continue
 			}
-			if !strings.EqualFold(mech, "PLAIN") {
+			var user, pass string
+			switch strings.ToUpper(mech) {
+			case "PLAIN":
+				raw, err := base64.StdEncoding.DecodeString(payload)
+				if err != nil {
+					write("501 bad payload")
+					continue
+				}
+				if parts := strings.Split(string(raw), "\x00"); len(parts) == 3 {
+					user, pass = parts[1], parts[2]
+				}
+			case "LOGIN":
+				// Prompts as Exchange words them, not as the draft does:
+				// a client that reads the text to know what is asked
+				// breaks here.
+				user, pass = challenge("User Name\x00"), challenge("Password\x00")
+			case "CRAM-MD5":
+				answer := challenge("<1@test.local>")
+				mac := hmac.New(md5.New, []byte(s.cfg.acceptPass))
+				mac.Write([]byte("<1@test.local>"))
+				if answer == s.cfg.acceptUser+" "+hex.EncodeToString(mac.Sum(nil)) {
+					user, pass = s.cfg.acceptUser, s.cfg.acceptPass
+				}
+			default:
 				write("504 5.7.4 mechanism not implemented by this fake")
 				continue
 			}
-			raw, err := base64.StdEncoding.DecodeString(payload)
-			if err != nil {
-				write("501 bad payload")
-				continue
-			}
-			parts := strings.Split(string(raw), "\x00")
-			if len(parts) == 3 && parts[1] == s.cfg.acceptUser && parts[2] == s.cfg.acceptPass &&
-				s.cfg.acceptUser != "" {
+			if user == s.cfg.acceptUser && pass == s.cfg.acceptPass && s.cfg.acceptUser != "" {
 				authed = true
 				write("235 authenticated")
 			} else {
@@ -275,6 +313,10 @@ func (s *fakeServer) handle(conn net.Conn) {
 			write("250 ok")
 
 		case "RCPT":
+			if s.cfg.rcptReply != "" {
+				write(s.cfg.rcptReply)
+				continue
+			}
 			if s.cfg.refuseRecipient {
 				write("550 5.1.1 recipient rejected")
 				continue

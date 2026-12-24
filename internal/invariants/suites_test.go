@@ -39,12 +39,13 @@ import (
 // into the gate: a gate that goes red because a third party's web server
 // is down teaches people to ignore red.
 var gatedTags = map[string]string{
-	"network":  "a third party's web server, up when they decide it is",
-	"loadtest": "real concurrency and timing, too slow and too shared-runner-dependent to gate",
-	"e2e":      "the whole chain built and running, minutes per run",
-	"docker":   "a built image and a container runtime",
-	"release":  "a full reproducible build, tens of minutes",
-	"systemd":  "root and systemd as PID 1: it installs into /opt and /etc and starts units, so only on a machine thrown away afterwards",
+	"network":    "a third party's web server, up when they decide it is",
+	"loadtest":   "real concurrency and timing, too slow and too shared-runner-dependent to gate",
+	"e2e":        "the whole chain built and running, minutes per run",
+	"docker":     "a built image and a container runtime",
+	"release":    "a full reproducible build, tens of minutes",
+	"systemd":    "root and systemd as PID 1: it installs into /opt and /etc and starts units, so only on a machine thrown away afterwards",
+	"mailserver": "Postfix and Dovecot installed, and root to start them",
 }
 
 // integration is deliberately absent: ci.yml runs it over ./... on every

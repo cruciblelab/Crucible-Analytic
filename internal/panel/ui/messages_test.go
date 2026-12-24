@@ -396,7 +396,8 @@ var (
 		"ulasilamiyor", "yanlis_port", "sertifika", "sifreleme_yok",
 		"oauth_gerekiyor", "kimlik_reddedildi", "gonderen_reddedildi",
 		"alici_reddedildi", "ileti_reddedildi", "zaman_asimi",
-		"gecersiz_adres", "diger",
+		"gecersiz_adres", "diger", "sertifika_adi", "parola_istenmiyor",
+		"kimlik_gerekiyor", "reddedildi", "gecici", "baglanti_koptu", "giris_gecikti",
 	}
 
 	// mailEncryptions mirrors mail.Encryption. The option labels are

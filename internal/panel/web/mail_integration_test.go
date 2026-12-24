@@ -20,6 +20,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -178,6 +179,7 @@ func TestTheTestButtonHasARealConversation(t *testing.T) {
 	if !strings.Contains(body, "Bağlantı kuruldu") {
 		t.Errorf("the page does not report a successful connection:\n%s", body)
 	}
+	wantSteps(t, body, "evet", "hayır", "gerekmedi")
 
 	// And the outcome is in the row, which is what answers "why did
 	// nobody get the invitation" three weeks later.
@@ -228,6 +230,13 @@ func TestAnUnreachableServerIsNamedAsOne(t *testing.T) {
 	if !strings.Contains(body, "Sunucuya hiç bağlanılamadı") {
 		t.Errorf("the page does not name the failure:\n%s", body)
 	}
+	// The page said this and, under it, "the server was reached, the
+	// connection was encrypted, authenticated": the three lines were told
+	// apart by a CSS class that had no style.
+	wantSteps(t, body, "hayır", "hayır", "hayır")
+	if strings.Contains(body, "Sunucunun kendi cevabı") || !strings.Contains(body, "Teknik ayrıntı") {
+		t.Error("the local error is shown as the server's words")
+	}
 	// The advice under it is the useful half - the ports a hosting
 	// provider blocks are the usual cause.
 	if !strings.Contains(body, "giden 25 portunu") {
@@ -241,6 +250,17 @@ func TestAnUnreachableServerIsNamedAsOne(t *testing.T) {
 	}
 	if diagnosis != string(mail.DiagUnreachable) {
 		t.Errorf("stored diagnosis = %q, want %q", diagnosis, mail.DiagUnreachable)
+	}
+}
+
+// wantSteps reads the three facts of a connection test as a person does.
+func wantSteps(t *testing.T, body string, reached, encrypted, authenticated string) {
+	t.Helper()
+	text := regexp.MustCompile(`\s*<[^>]+>\s*`).ReplaceAllString(body, " ")
+	text = strings.Join(strings.Fields(text), " ")
+	want := "Sunucuya ulaşıldı " + reached + " Bağlantı şifreli " + encrypted + " Kimlik doğrulandı " + authenticated
+	if !strings.Contains(text, want) {
+		t.Errorf("the page does not read %q", want)
 	}
 }
 

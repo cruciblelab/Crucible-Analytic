@@ -2029,9 +2029,18 @@ to do about it:
 | The server could not be reached | Usually a blocked outbound port — most hosts block 25, some block 587 |
 | The port and the encryption setting do not match | 587 wants STARTTLS, 465 wants TLS from the first byte. The page offers the other one |
 | The certificate could not be verified | A self-signed mail server. There is no setting that turns verification off |
+| The certificate belongs to another name | Shared hosting: put the name in the certificate in the server box, not your own domain |
 | No encryption was offered, so the password was not sent | Reported as itself, because "wrong password" would be false |
-| The server only accepts OAuth | Basic SMTP auth is off for the tenant. No password will work; you need an app password |
-| The sender address was refused | Providers usually only allow sending from the mailbox you authenticated as |
+| The server only accepts OAuth | Basic SMTP auth is off for the tenant. No password will work, and yours was not sent; an administrator has to turn SMTP AUTH on |
+| The server offers no password sign-in on this port | Not your password either: it was not sent |
+| The server did not answer the password in time | After a few wrong tries servers delay every answer, the right password's too. Wait a minute |
+| The sender or the recipient was refused, or just "the request" | The last one when the server's reply does not say which: Postfix objects to a sender while being asked about the recipient |
+| The server did not accept it for now | A temporary refusal, such as greylisting. Try again |
+
+Passwords go by `PLAIN`, `LOGIN` or `CRAM-MD5`, whichever the server
+offers, and only over an encrypted connection. `XOAUTH2` is recognised and
+not spoken. Each of these cases runs every night against a real Postfix
+and Dovecot (`internal/mail/realserver_test.go`).
 
 The connection test connects, encrypts and authenticates without sending
 anything. A separate button sends a real message to an address you type.

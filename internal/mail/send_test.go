@@ -251,11 +251,16 @@ func TestRefusalDiagnosisDoesNotDependOnReplyWording(t *testing.T) {
 	recipient := Probe{
 		Reached: true, Authenticated: true, TLS: EncryptionSTARTTLS,
 		Stage: StageRecipient, ServerCode: 550,
-		ServerSaid: "boyle bir kullanici yok",
+		ServerSaid: "5.1.1 boyle bir kullanici yok",
 		Err:        errors.New("refused"),
 	}
 	if got := recipient.Diagnose(); got != DiagRecipientRefused {
 		t.Errorf("recipient diagnosis = %q, want DiagRecipientRefused", got)
+	}
+	// With no code to go by, the honest answer is that it was refused.
+	recipient.ServerSaid = "Sender verify failed"
+	if got := recipient.Diagnose(); got != DiagRefused {
+		t.Errorf("without a code = %q, want DiagRefused", got)
 	}
 }
 

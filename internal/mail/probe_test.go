@@ -404,3 +404,87 @@ func TestAddr(t *testing.T) {
 		}
 	}
 }
+
+// The password goes by whichever mechanism the server offers. PLAIN was
+// sent whatever the list said, so a server that speaks only LOGIN, as
+// Exchange does, refused a correct password and the page blamed it.
+func TestThePasswordGoesByAMechanismTheServerOffers(t *testing.T) {
+	for _, tc := range []struct {
+		offered, password, uses string
+		want                    Diagnosis
+	}{
+		{"PLAIN LOGIN", "gizli", "PLAIN", DiagOK},
+		{"LOGIN XOAUTH2", "gizli", "LOGIN", DiagOK},
+		{"LOGIN XOAUTH2", "yanlis", "LOGIN", DiagBadCredentials},
+		{"login", "gizli", "LOGIN", DiagOK},
+		{"CRAM-MD5", "gizli", "CRAM-MD5", DiagOK},
+		// Nothing to say it with: the password stays here.
+		{"XOAUTH2", "gizli", "", DiagNeedsOAuth},
+		{"GSSAPI", "gizli", "", DiagNoSignIn},
+		{"", "gizli", "", DiagNoSignIn},
+	} {
+		t.Run(tc.offered+"/"+tc.password, func(t *testing.T) {
+			s := startServer(t, serverConfig{offerSTARTTLS: true, authMechanisms: tc.offered,
+				acceptUser: "panel", acceptPass: "gizli"})
+			p := s.config("panel", tc.password).Probe()
+			if got := p.Diagnose(); got != tc.want {
+				t.Errorf("diagnosis = %q, want %q (%v)", got, tc.want, p.Err)
+			}
+			var used string
+			if sent := s.authAttempts(); len(sent) > 1 {
+				t.Errorf("signed in more than once: %q", sent)
+			} else if len(sent) == 1 {
+				used = strings.Fields(sent[0])[1]
+			}
+			if used != tc.uses {
+				t.Errorf("used %q, want %q", used, tc.uses)
+			}
+		})
+	}
+}
+
+// net/smtp introduces itself as "localhost", which a server asking for a
+// full name refuses. The address in brackets is what RFC 5321 has a client
+// without a name say.
+func TestTheServerIsGivenAnAddressNotLocalhost(t *testing.T) {
+	s := startServer(t, serverConfig{offerSTARTTLS: true})
+	if p := s.config("", "").Probe(); p.Err != nil {
+		t.Fatal(p.Err)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.hellos) != 2 || s.hellos[0] != "[127.0.0.1]" || s.hellos[1] != "[127.0.0.1]" {
+		t.Errorf("introduced itself as %q", s.hellos)
+	}
+	if got := helloName(&net.TCPAddr{IP: net.ParseIP("2001:db8::1")}); got != "[IPv6:2001:db8::1]" {
+		t.Errorf("over IPv6: %q", got)
+	}
+}
+
+func TestAHangUpIsNotBlamedOnAnything(t *testing.T) {
+	for _, at := range []string{"STARTTLS", "AUTH", "RCPT"} {
+		s := startServer(t, serverConfig{offerSTARTTLS: true, authMechanisms: "PLAIN",
+			acceptUser: "panel", acceptPass: "gizli", dropAt: at})
+		p := s.config("panel", "gizli").Send(Message{To: "a@ornek.com"})
+		if got := p.Diagnose(); got != DiagDropped {
+			t.Errorf("at %s: %q, want %q (%v)", at, got, DiagDropped, p.Err)
+		}
+	}
+	s := startServer(t, serverConfig{greeting: "554 5.7.1 blocked"})
+	if p := s.config("", "").Probe(); p.Diagnose() != DiagRefused || p.ServerCode != 554 {
+		t.Errorf("turned away in the greeting: %q %d", p.Diagnose(), p.ServerCode)
+	}
+}
+
+// The connection's own check comes first and refuses before this one is
+// asked. PLAIN refuses for itself as well, and LOGIN has to: whoever calls
+// it next may not have checked.
+func TestLoginRefusesAConnectionThatIsNotEncrypted(t *testing.T) {
+	a := Config{Username: "panel", Password: "gizli"}.authFor([]string{"LOGIN"})
+	if _, _, err := a.Start(&smtp.ServerInfo{Name: "smtp.ornek.com"}); !errors.Is(err, ErrWouldSendPasswordInClear) {
+		t.Errorf("in the clear: %v, want a refusal", err)
+	}
+	if mechanism, first, err := a.Start(&smtp.ServerInfo{Name: "smtp.ornek.com", TLS: true}); mechanism != "LOGIN" || first != nil || err != nil {
+		t.Errorf("over TLS: %q %q %v", mechanism, first, err)
+	}
+}

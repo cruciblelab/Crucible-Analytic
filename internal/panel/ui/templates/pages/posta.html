@@ -26,12 +26,17 @@ much this page matters, so it goes above it rather than below. */}}
 {{- /* Three facts as a list rather than one verdict. "It failed" and
 "it connected, encrypted the link, and then the password was refused"
 are the same outcome and completely different information: the second
-says which half of the setup is already right. */}}
-<ul class="kontrol">
-<li class="{{if .Reached}}gecti{{else}}kaldi{{end}}">{{t "posta.sonuc.ulasildi"}}</li>
-<li class="{{if .Encrypted}}gecti{{else}}kaldi{{end}}">{{t "posta.sonuc.sifreli"}}</li>
-<li class="{{if .Authenticated}}gecti{{else}}kaldi{{end}}">{{t "posta.sonuc.dogrulandi"}}</li>
-</ul>
+says which half of the setup is already right. The answers are words, not a
+class on the line: the class had no style, and all three always read as
+done. */}}
+<dl class="ozet">
+<dt>{{t "posta.sonuc.ulasildi"}}</dt>
+<dd>{{if .Reached}}{{t "posta.sonuc.evet"}}{{else}}{{t "posta.sonuc.hayir"}}{{end}}</dd>
+<dt>{{t "posta.sonuc.sifreli"}}</dt>
+<dd>{{if .Encrypted}}{{t "posta.sonuc.evet"}}{{else}}{{t "posta.sonuc.hayir"}}{{end}}</dd>
+<dt>{{t "posta.sonuc.dogrulandi"}}</dt>
+<dd>{{if .Authenticated}}{{t "posta.sonuc.evet"}}{{else if .Anonymous}}{{t "posta.sonuc.gerekmedi"}}{{else}}{{t "posta.sonuc.hayir"}}{{end}}</dd>
+</dl>
 
 {{- if .SuggestedPort}}
 <p class="ipucu">{{printf (t "posta.sonuc.port_onerisi") .SuggestedPort .SuggestedEncLabel}}</p>
@@ -39,7 +44,7 @@ says which half of the setup is already right. */}}
 
 {{- if .AuthOffered}}
 <p class="ipucu">{{t "posta.sonuc.sunulan"}}:
-{{- range $i, $m := .AuthOffered}}{{if $i}}, {{end}}<code>{{$m}}</code>{{end}}</p>
+{{range $i, $m := .AuthOffered}}{{if $i}}, {{end}}<code>{{$m}}</code>{{end}}</p>
 {{- end}}
 
 {{- /* Under a label saying whose words these are. The diagnosis above
@@ -49,6 +54,9 @@ mouth, and the operator forwarding this to their provider's support
 desk needs to know which half came from where. */}}
 {{- if .ServerSaid}}
 <p class="ipucu">{{t "posta.durum.sunucu_dedi"}}: <code>{{.ServerSaid}}</code></p>
+{{- end}}
+{{- if .Detail}}
+<p class="ipucu">{{t "posta.durum.ayrinti"}}: <code>{{.Detail}}</code></p>
 {{- end}}
 </section>
 {{- end}}
@@ -198,11 +206,11 @@ message in somebody's inbox. */}}
 {{- if .Unavailable}}
 <p class="ipucu">{{t "posta.dns.bakilamadi"}}</p>
 {{- else}}
-<ul class="kontrol">
-<li class="{{if .SPFFound}}gecti{{else}}kaldi{{end}}">
+<ul>
+<li>
 {{- if .SPFFound}}{{t "posta.dns.spf_var"}}: <code>{{.SPFRecord}}</code>
 {{- else}}{{t "posta.dns.spf_yok"}}{{end}}</li>
-<li class="{{if .DMARCFound}}gecti{{else}}kaldi{{end}}">
+<li>
 {{- if .DMARCFound}}{{t "posta.dns.dmarc_var"}}
 {{- if .DMARCPolicy}} ({{t "posta.dns.politika"}}: <code>{{.DMARCPolicy}}</code>){{end}}
 {{- else}}{{t "posta.dns.dmarc_yok"}}{{end}}</li>

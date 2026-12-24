@@ -2494,6 +2494,36 @@ visitor sketch: the bot cutoff changed, so the sketches are being
 rebuilt from the start of this site's history
 ```
 
+### E-posta göndermek (isteğe bağlı)
+
+**Atlayabilirsiniz.** Davet, devir ve kurtarma bağlantıları her durumda
+ekranda görünür, siz iletirsiniz. E-posta yalnız ikinci bir kopya
+gönderir. Panelin içinde posta sunucusu yok; var olan bir hesabı kullanır.
+
+**Giden e-posta** sayfasını (`/posta`) kurulumun sahibi doldurur;
+geliştirici oturumu açamaz. Gerekenler: sağlayıcınızın verdiği sunucu adı,
+port, kullanıcı adı ve parola. Sonra **Bağlantıyı sına**, ardından
+**Deneme iletisi gönder** ile kendinize bir ileti.
+
+| Port | Şifreleme |
+|---|---|
+| 587 | STARTTLS |
+| 465 | Baştan TLS |
+
+En sık takılınanlar; sayfa hangisi olduğunu kendi söyler:
+
+- **Google Workspace, iki aşamalı doğrulama:** normal parola değil,
+  uygulama parolası.
+- **Microsoft 365:** yöneticinin o posta kutusu için SMTP AUTH'u açması
+  gerekir. Microsoft bu yolu kapatmaya hazırlanıyor; yeni kuruyorsanız
+  parolayla giriş veren ayrı bir gönderim hizmeti daha uzun ömürlü olur.
+- **Paylaşımlı barındırma:** sertifika çoğu zaman sizin alan adınıza değil
+  sağlayıcının sunucu adına aittir. Sunucu kutusuna o adı yazın.
+- **Gönderen adresi** kullanıcı adınızla aynı olsun; çoğu sunucu
+  başkasını reddeder.
+- **Birkaç yanlış paroladan sonra** sunucu doğru parolayı da bekletebilir.
+  Bir dakika bekleyip yeniden deneyin.
+
 ---
 
 ## 13. Gerçekten çalışıyor mu

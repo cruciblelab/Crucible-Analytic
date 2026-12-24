@@ -1002,3 +1002,26 @@ da "açık" görünüyordu; artık geçersiz sayılıyor.
 12 mutasyonun 11'i kırmızı. Kalan biri eşdeğer: komut yanlış parolayı
 kabul etse bile kapı boş yetki veriyor, ve depo onu ikinci kez
 reddediyor.
+
+## X13, e-posta yarısı — gerçek Postfix ve Dovecot *(2026-12-24)*
+
+Gerçek panel ikilisi, gerçek sunucu, gerçek posta kutusu. Çalıştığı
+görülenler: 587 ve 465'ten gönderim, içinde Türkçe harf olan parola, Türkçe
+gönderen adı, konu ve gövde kutuda bozulmadan, davet bağlantısının
+e-postadan açılıp hesap kurması. Bulunanlar:
+
+| Durum | Panel ne diyordu | Şimdi |
+|---|---|---|
+| Sunucu yalnız `LOGIN` ya da `CRAM-MD5` sunuyor | "Parola kabul edilmedi", hiç gönderemiyordu | Gönderiyor |
+| Sunucu tam ad istiyor | "Alıcı adresini kabul etmedi" | Gönderiyor: panel kendini adresiyle tanıtıyor |
+| Gönderen adresine izin yok | "Alıcı adresini kabul etmedi" | "İsteği reddetti", sunucunun cümlesiyle |
+| Hiçbir şeye bağlanılamadı | Üç satır da olmuş gibi yazıyordu | Her satırda evet ya da hayır |
+| Yerel hata (bağlantı reddi, sertifika) | "Sunucunun kendi cevabı" | "Teknik ayrıntı" |
+| Sertifika başka ada ait | "Kendi otoritenizi ekleyin" | "Sertifikadaki adı yazın" |
+| Bu kapıda parola girişi yok | "Parola kabul edilmedi" | "Parolayla giriş sunmuyor", parola gönderilmedi |
+| Sunucu ortada kapatıyor, ya da "sonra gel" diyor | Sertifika, kapı ya da parola suçlanıyordu | "Bağlantıyı kapattı", "Şimdilik kabul etmedi" |
+| Üç farklı yanlış paroladan sonra doğru parola | "Cevap vermeyi bıraktı" | "Zamanında cevap vermedi", bir dakika bekleyin |
+
+19 mutasyonun hepsi kırmızı; ilk koşuda biri yaşadı (LOGIN'in şifresiz
+bağlantıda parolayı vermeyi kendisinin reddetmesi sınanmıyordu), testi
+eklendi. Gecelik deneme 16 durum, 21 saniye.

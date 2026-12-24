@@ -119,12 +119,18 @@ type mailProbeView struct {
 	// ServerSaid is the server's own words, shown under a label that
 	// says they are the server's. Empty when the failure was local.
 	ServerSaid string
+	// Detail is what went wrong on this side when no server said anything:
+	// a refused connection, a certificate that did not verify.
+	Detail string
 	// Reached, Encrypted and Authenticated are the three facts worth
 	// drawing as a checklist: they turn "it failed" into "it got this
 	// far".
 	Reached       bool
 	Encrypted     bool
 	Authenticated bool
+	// Anonymous is that nothing was checked, because the account has no
+	// credentials.
+	Anonymous bool
 	// AuthOffered is what the server said it supports, verbatim. Shown
 	// because it is the evidence behind a needs-OAuth diagnosis, and an
 	// operator arguing with their provider's support desk needs it.
@@ -398,21 +404,24 @@ func mailProbeViewFor(lang *ui.Language, cfg mail.Config, p mail.Probe) mailProb
 		Reached:       p.Reached,
 		Encrypted:     p.Encrypted(),
 		Authenticated: p.Authenticated,
+		Anonymous:     p.Anonymous,
 		AuthOffered:   p.AuthOffered,
 		ServerSaid:    p.ServerSaid,
+		Detail:        p.Detail,
 		Sent:          p.Sent,
 	}
 	if view.ServerSaid != "" && p.ServerCode > 0 {
 		view.ServerSaid = strconv.Itoa(p.ServerCode) + " " + view.ServerSaid
 	}
-	if view.ServerSaid == "" {
-		view.ServerSaid = p.Detail
-	}
 
 	if diagnosis == mail.DiagOK {
-		view.Headline = lang.T("posta.sonuc.tamam")
-		if p.Sent {
+		switch {
+		case p.Sent:
 			view.Headline = lang.T("posta.sonuc.gonderildi")
+		case p.Anonymous:
+			view.Headline = lang.T("posta.sonuc.kimliksiz")
+		default:
+			view.Headline = lang.T("posta.sonuc.tamam")
 		}
 		return view
 	}
