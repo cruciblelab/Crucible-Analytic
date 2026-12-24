@@ -69,6 +69,7 @@ var documentClass = map[string]docClass{
 	"README.md":              {true, "what somebody installs from"},
 	"KURULUM.md":             {true, "the same, for the operator"},
 	"SOZLUK.md":              {true, "the glossary: every entry points at the code that implements the term"},
+	"PRENSIPLER.md":          {true, "the rules in force, each with the tests that hold it"},
 	"SECURITY.md":            {true, "describes the current reporting process and the current guarantees"},
 	"CONTRIBUTING.md":        {true, "describes how the repository works today"},
 	"VERSIONING.md":          {true, "describes the scheme in force"},

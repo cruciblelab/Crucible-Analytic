@@ -2147,6 +2147,9 @@ Five properties are worth knowing before relying on it:
 
 ## Security
 
+**[`PRENSIPLER.md`](PRENSIPLER.md)** (Turkish) is the short list of rules
+every change is held to, each with the tests that hold it.
+
 **[`SECURITY.md`](SECURITY.md)** is the security document: how to report
 a vulnerability, the design in one page, and the results of an audit
 against the OWASP Top 10 (2021), the CWE Top 25 and the ASVS

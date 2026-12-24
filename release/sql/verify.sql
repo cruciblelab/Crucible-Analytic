@@ -38,8 +38,9 @@ UNION ALL SELECT 'nobody can erase the audit log',
 UNION ALL SELECT 'nobody can rewrite the audit log',
        NOT has_table_privilege('panel_user', 'panel_audit_log', 'UPDATE')
 
--- The mail account. The only recoverable secret in this database, so the
--- only one where a SELECT is worth something to whoever holds it.
+-- The mail account. A secret that has to be read back to be used, so one
+-- where a SELECT is worth something to whoever holds it. (The two-factor
+-- secrets are the other, in panel_users, which only panel_user reads.)
 --
 -- The collector and the beacon are granted SELECT on panel_settings, and
 -- that grant is the reason panel_smtp is not a settings key: it would

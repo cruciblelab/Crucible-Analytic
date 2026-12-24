@@ -26289,3 +26289,22 @@ yolları sunduğunu bu makineden göremedim, belgesinden yazdım.
 Ders: aynı hata üç kez kendi düzeneğimde çıktı (arka plana geçen sunucu
 çıktı borusunu açık tutuyor, borunun bitmesini bekleyen asılıyor). Sunucu
 başlatan komutun çıktısı boruya değil dosyaya gider.
+
+## Prensipler ayrı bir dosyada — PRENSIPLER.md (2026-12-24)
+
+Sahip: *"prensipler oluşturalım, temel prensipler dosyası kendimiz için,
+istemciye asla güvenme ile başlayalım"*. On iki madde. Hepsi zaten
+uyduğumuz ya da uyduğumuzu sandığımız kurallardı, ama yalnız notların ve
+kodun içinde dağınık duruyordu.
+
+- **Her madde onu tutan testi adıyla söylüyor**, ve bir test o adların var
+  olduğunu denetliyor. Yoksa altı ayda bir afişe döner.
+- **Testin tutamadığı kısım da yazılı.** "Neyin gerçek zarar olduğuna test
+  karar veremez" demek, tutuluyormuş gibi yapmaktan iyi.
+- **Yazmak iki yanlış buldu.** "Her tabloda satır güvenliği" 30 tablonun
+  9'unda doğruydu (karar L6'da ölçülmüş ve yerinde, cümle yanlıştı). "Geri
+  okunan tek sır posta parolası" hiç doğru değildi: iki faktör anahtarı da
+  geri okunuyor, ve açık duruyor (PLAN §X16). Kodun iki yorumu aynı
+  yanlışı tekrarlıyordu, düzeldi.
+
+Ders: bir kuralı kısa ve kesin yazmak, onu denetlemenin en ucuz yolu.

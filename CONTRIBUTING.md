@@ -66,6 +66,11 @@ go test -tags integration ./...
 the database. Use `-count=1` whenever the thing you changed is database
 state.
 
+**Read [`PRENSIPLER.md`](PRENSIPLER.md) before a change that touches
+sign-in, permissions, the database or what a page claims.** Twelve rules,
+in Turkish, starting with "never trust the client", and the tests that
+hold each one.
+
 ## The gate
 
 Run it in one command:
