@@ -520,6 +520,11 @@ CREATE TABLE IF NOT EXISTS panel_recovery_codes (
     used_from INET
 );
 
+-- When a code somebody else handed over stops working: the operator's
+-- one-time code, from a site's member list or the server's shell. NULL on
+-- the ones a person made for themselves, which last until they are used.
+ALTER TABLE panel_recovery_codes ADD COLUMN IF NOT EXISTS expires_at TIMESTAMPTZ;
+
 -- Redemption looks a code up by its digest alone - the address is
 -- checked afterwards, so that a wrong address and a wrong code cost the
 -- same work and answer the same way.

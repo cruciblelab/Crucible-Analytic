@@ -1253,6 +1253,24 @@ means minting another:
 panel -config panel.toml -owner-link musteri@example.com
 ```
 
+Once somebody has an account, that command asks for the developer
+password, records the invitation, and shows it to whoever owns every
+site, who can withdraw it.
+
+The last resort lives in the same place. When the only owner has lost
+their password, phone and recovery codes there is nobody left to approve
+a developer session, so the way back in is a command on the server:
+
+```bash
+panel -config panel.toml -recover-account sahip@example.com
+```
+
+It asks for the developer password and prints one code that works once
+and ends after 24 hours. It is recorded and shown in the panel like the
+invitation. Neither command is a new power - a shell on the server can
+already write to the database - they are the way to do it that leaves a
+trace.
+
 Handover is refused while a required check is failing, and the refusal
 names them. Handing over a deployment whose schema is unapplied makes
 the customer's first experience an error page, and the person who could

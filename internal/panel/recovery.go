@@ -167,13 +167,27 @@ func (s *Store) GenerateRecoveryCodes(ctx context.Context, userID, by int64) ([]
 	return codes, nil
 }
 
-// storeRecoveryCodes writes a set inside an existing transaction, so an
-// account and its codes can be created together or not at all.
-func storeRecoveryCodes(ctx context.Context, tx pgx.Tx, userID, by int64, codes []string) error {
+// usableCode is a recovery code that still opens its account: unused, and
+// inside its day when somebody else handed it over (IssuedCodeTTL). A
+// person's own codes have no end date.
+const usableCode = `used_at IS NULL AND (expires_at IS NULL OR expires_at > now())`
+
+// clearUnusedCodes ends every code an account still has, before new ones
+// are written.
+func clearUnusedCodes(ctx context.Context, tx pgx.Tx, userID int64) error {
 	if _, err := tx.Exec(ctx,
 		`DELETE FROM panel_recovery_codes WHERE user_id = $1 AND used_at IS NULL`,
 		userID); err != nil {
 		return fmt.Errorf("panel: clear old recovery codes: %w", err)
+	}
+	return nil
+}
+
+// storeRecoveryCodes writes a set inside an existing transaction, so an
+// account and its codes can be created together or not at all.
+func storeRecoveryCodes(ctx context.Context, tx pgx.Tx, userID, by int64, codes []string) error {
+	if err := clearUnusedCodes(ctx, tx, userID); err != nil {
+		return err
 	}
 	var issuer any
 	if by != 0 {
@@ -197,7 +211,7 @@ func storeRecoveryCodes(ctx context.Context, tx pgx.Tx, userID, by int64, codes 
 func (s *Store) CountRecoveryCodes(ctx context.Context, userID int64) (int, error) {
 	var n int
 	err := s.pool.QueryRow(ctx,
-		`SELECT count(*) FROM panel_recovery_codes WHERE user_id = $1 AND used_at IS NULL`,
+		`SELECT count(*) FROM panel_recovery_codes WHERE user_id = $1 AND `+usableCode,
 		userID).Scan(&n)
 	if err != nil {
 		return 0, fmt.Errorf("panel: count recovery codes: %w", err)
@@ -249,7 +263,7 @@ func (s *Store) UseRecoveryCode(ctx context.Context, email, typed, newPasswordHa
 		err := tx.QueryRow(ctx, `
 			UPDATE panel_recovery_codes
 			   SET used_at = now(), used_from = $2
-			 WHERE sha256 = $1 AND used_at IS NULL
+			 WHERE sha256 = $1 AND `+usableCode+`
 			RETURNING user_id`,
 			hashToken(code), addrOrNull(from),
 		).Scan(&userID)
@@ -291,7 +305,7 @@ func (s *Store) UseRecoveryCode(ctx context.Context, email, typed, newPasswordHa
 		}
 
 		if err := tx.QueryRow(ctx,
-			`SELECT count(*) FROM panel_recovery_codes WHERE user_id = $1 AND used_at IS NULL`,
+			`SELECT count(*) FROM panel_recovery_codes WHERE user_id = $1 AND `+usableCode,
 			userID).Scan(&result.Remaining); err != nil {
 			return fmt.Errorf("panel: count remaining recovery codes: %w", err)
 		}

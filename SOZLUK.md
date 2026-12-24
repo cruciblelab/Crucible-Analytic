@@ -462,7 +462,8 @@ vermez.
 bir değişen kod. İkinci faktör.
 
 **kurtarma kodu (recovery code)** — Telefonunu kaybedeni kurtaran, tek
-kullanımlık kod. E-posta gerektirmeden çalışması bilinçli.
+kullanımlık kod. E-posta gerektirmeden çalışması bilinçli. Kişinin
+kendininkiler süresizdir; geliştiricinin verdiği tek kod 24 saatte biter.
 
 **oturum çerezi (session cookie)** — Girişten sonra tarayıcının tuttuğu
 kimlik. **Secure** işaretliyse tarayıcı onu düz HTTP üzerinden geri

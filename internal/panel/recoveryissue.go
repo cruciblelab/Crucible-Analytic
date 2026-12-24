@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -51,6 +52,21 @@ import (
 // account. It is the reason the account page asks for the current
 // password before issuing one's own.
 
+// # And at the server, for whoever nobody can reach from the panel
+//
+// A developer session needs an owner's approval. The one person that
+// leaves out is a sole owner who lost everything: nobody is left to
+// approve (PLAN decision 5, #26). IssueRecoveryCodeFromShell is their way
+// back, and it opens nothing a shell on the server could not already
+// write into this table. What it adds is that the ordinary way there asks
+// for the developer password, ends after a day, and is on a page the
+// owner reads (handedkeys.go).
+
+// IssuedCodeTTL is how long a code somebody else handed over works. It is
+// a key to the account in whatever it was sent through, and making
+// another one costs a command.
+const IssuedCodeTTL = 24 * time.Hour
+
 // RecoveryIssueGateAction is the developer password's action for issuing
 // somebody else's recovery code.
 const RecoveryIssueGateAction = "recovery:issue"
@@ -61,13 +77,17 @@ var (
 	ErrIssueNeedsOperator = errors.New("panel: only the operator may issue a recovery code for somebody else")
 	// ErrIssueNeedsPassword is a request without the developer password.
 	ErrIssueNeedsPassword = errors.New("panel: issuing somebody's recovery code needs the developer password")
+	// ErrAccountDisabled is a code asked for an account that is switched
+	// off. Said only at the server: the sign-in pages never tell.
+	ErrAccountDisabled = errors.New("panel: that account is disabled")
 )
 
 // Issued is somebody's one-time recovery code, in the clear - the only
 // time it exists in readable form.
 type Issued struct {
-	Email string
-	Code  string
+	Email     string
+	Code      string
+	ExpiresAt time.Time
 }
 
 // IssueRecoveryCode replaces one member's unused recovery codes with a
@@ -92,12 +112,8 @@ func (s *Store) IssueRecoveryCode(ctx context.Context, siteID string, actor Prin
 		return Issued{}, ErrIssueNeedsPassword
 	}
 
-	code, err := newRecoveryCode()
-	if err != nil {
-		return Issued{}, err
-	}
-	out := Issued{Code: code}
-	err = s.inTx(ctx, func(tx pgx.Tx) error {
+	var out Issued
+	err := s.inTx(ctx, func(tx pgx.Tx) error {
 		err := tx.QueryRow(ctx, `
 			SELECT u.email FROM panel_users u
 			  JOIN panel_site_members m ON m.user_id = u.id
@@ -109,10 +125,7 @@ func (s *Store) IssueRecoveryCode(ctx context.Context, siteID string, actor Prin
 		if err != nil {
 			return fmt.Errorf("panel: find the member: %w", err)
 		}
-		// created_by names an account, and the operator has none: a
-		// developer session is not a row in panel_users. It stays NULL
-		// and the audit entry below says who issued it.
-		if err := storeRecoveryCodes(ctx, tx, userID, 0, []string{code}); err != nil {
+		if err := issueCode(ctx, tx, userID, &out); err != nil {
 			return err
 		}
 		entry := AuditEntry{
@@ -126,6 +139,90 @@ func (s *Store) IssueRecoveryCode(ctx context.Context, siteID string, actor Prin
 		}
 		_, err = recordIn(ctx, tx, entry)
 		return err
+	})
+	if err != nil {
+		return Issued{}, err
+	}
+	return out, nil
+}
+
+// issueCode replaces an account's unused codes with one that ends.
+//
+// created_by names an account, and the operator has none: a developer
+// session is not a row in panel_users. It stays NULL, the end date marks
+// the code as handed over, and the caller's audit entry says who by.
+func issueCode(ctx context.Context, tx pgx.Tx, userID int64, out *Issued) error {
+	code, err := newRecoveryCode()
+	if err != nil {
+		return err
+	}
+	if err := clearUnusedCodes(ctx, tx, userID); err != nil {
+		return err
+	}
+	if err := tx.QueryRow(ctx, `
+		INSERT INTO panel_recovery_codes (user_id, sha256, expires_at)
+		VALUES ($1, $2, now() + $3::interval)
+		RETURNING expires_at`,
+		userID, hashToken(code), seconds(IssuedCodeTTL)).Scan(&out.ExpiresAt); err != nil {
+		return fmt.Errorf("panel: store the issued recovery code: %w", err)
+	}
+	out.Code = code
+	return nil
+}
+
+// IssueRecoveryCodeFromShell is IssueRecoveryCode for somebody at the
+// server's shell: any account, by its address, with the same password.
+//
+// One record on every site the account belongs to, because each of those
+// sites' owners has a stake in who can open it; an account that belongs
+// to none gets one record of its own.
+func (s *Store) IssueRecoveryCodeFromShell(ctx context.Context, auth devgate.Authorization,
+	email string) (Issued, error) {
+
+	if !auth.Authorizes(RecoveryIssueGateAction) {
+		return Issued{}, ErrIssueNeedsPassword
+	}
+	var out Issued
+	err := s.inTx(ctx, func(tx pgx.Tx) error {
+		var userID int64
+		var disabled bool
+		err := tx.QueryRow(ctx,
+			`SELECT id, email, disabled FROM panel_users WHERE email = $1 FOR UPDATE`,
+			NormalizeEmail(email)).Scan(&userID, &out.Email, &disabled)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("panel: find the account: %w", err)
+		}
+		if disabled {
+			return ErrAccountDisabled
+		}
+		if err := issueCode(ctx, tx, userID, &out); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx,
+			`SELECT m.site_id FROM panel_site_members m WHERE m.user_id = $1 AND `+liveMembership("m"), userID)
+		if err != nil {
+			return fmt.Errorf("panel: the account's sites: %w", err)
+		}
+		sites, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			return fmt.Errorf("panel: the account's sites: %w", err)
+		}
+		if len(sites) == 0 {
+			sites = []string{""}
+		}
+		for _, site := range sites {
+			if _, err := recordIn(ctx, tx, AuditEntry{
+				ActorKind: PrincipalDeveloper, ActorLabel: shellLabel,
+				Action: ActionRecoveryCodesIssued, SiteID: site, Target: out.Email,
+				Detail: map[string]any{"for": out.Email, "count": 1, "self": false},
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 	if err != nil {
 		return Issued{}, err

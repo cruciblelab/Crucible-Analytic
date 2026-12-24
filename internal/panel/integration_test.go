@@ -82,7 +82,7 @@ func newTestStoreAt(t *testing.T, ns, dsn string) *Store {
 		// Audit rows outlive their actor by design (ON DELETE SET NULL),
 		// so they have to be removed explicitly rather than by cascade.
 		for _, sql := range []string{
-			`DELETE FROM panel_audit_log WHERE site_id LIKE $1 OR actor_label LIKE $1`,
+			`DELETE FROM panel_audit_log WHERE site_id LIKE $1 OR actor_label LIKE $1 OR target LIKE $1`,
 			`DELETE FROM panel_login_attempts WHERE email LIKE $1`,
 			`DELETE FROM panel_dev_access WHERE reason LIKE $1`,
 			`DELETE FROM panel_site_members WHERE site_id LIKE $1`,

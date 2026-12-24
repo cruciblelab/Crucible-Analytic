@@ -640,6 +640,36 @@ bilinmeyen = "That action is not recognised."
 karar_verilmis = "This request has already been decided, or it has expired. Reload the page."
 kaydedilemedi = "The decision could not be saved."
 
+# Ways in the developer made without asking anybody (decision 5): the last
+# resort, for the day the owner cannot answer. So it is shown instead of
+# asked about, and it can be withdrawn.
+[metin.erisim.verilen]
+baslik = "Ways in the developer handed out"
+ipucu = "Owner invitations and single-use sign-in codes made at the server or in a developer session. If you did not ask for one, withdraw it and it stops working at once. To undo an invitation already used, remove that person on the Members page."
+kime = "For"
+uretildi = "Made"
+davet = "Owner invitation"
+kod = "Account sign-in code"
+acik = "Open"
+bitti = "No longer works"
+son = "until %s"
+geri_al = "Withdraw"
+geri_alindi = "Withdrawn. It no longer works."
+artik_yok = "Already used, expired or withdrawn. Reload the page."
+
+[metin.erisim.verilen.afis]
+baslik = "The developer made a way in"
+eylem = "See it, withdraw it if needed"
+
+[metin.erisim.verilen.afis.govde]
+one = "%s invitation or sign-in code is waiting to be used."
+other = "%s invitations or sign-in codes are waiting to be used."
+
+[metin.hesap.verilen_kod]
+baslik = "A sign-in code was made for your account"
+govde = "The developer made a single-use code that works until %s. Anybody who knows it can sign in to your account, and your old recovery codes no longer work. Making new recovery codes ends it at once."
+eylem = "Go to my account"
+
 # --- The site dashboard (D1) ---
 #
 # The page the product exists for: everything before it built the
@@ -869,7 +899,7 @@ uret_uyari = "Generating a new set invalidates the old one."
 baslik = "One-time recovery code"
 govde = "A one-time recovery code for %s. Their unused codes no longer work."
 uyari_baslik = "This code will not be shown again, and should not stay with you"
-uyari = "Pass it to the person by a safe route, then delete it on your side: until it is used, it is a key to their account. It stops working the moment it is used."
+uyari = "Pass it to the person by a safe route, then delete it on your side: until it is used, it is a key to their account. It stops working the moment it is used, or after 24 hours if nobody uses it."
 nasil = "They set a new password with it from the \"I cannot get in\" link on the sign-in page, ticking \"I cannot reach my phone either\" if they cannot. Once in they have no recovery codes left, and the panel takes them to their account page, where they can make new ones."
 donus = "Passed on, back to members"
 
@@ -877,7 +907,7 @@ donus = "Passed on, back to members"
 baslik = "I cannot get in"
 govde = "Use one of your recovery codes to set a new password. Each code works once."
 kod = "Recovery code"
-kod_ipucu = "One of the codes you were given when your account was created. Dashes and spaces do not matter."
+kod_ipucu = "One of the codes you were given when your account was created. Dashes and spaces do not matter. If you have none left, whoever installed the system can give you a one-time code."
 2fa = "I cannot reach my phone either"
 2fa_ipucu = "Tick this and two-factor authentication is switched off, so you will have to set it up again. Leave it and it stays as it is."
 gonder = "Reset my password"

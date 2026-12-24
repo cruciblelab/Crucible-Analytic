@@ -23066,7 +23066,7 @@ Geliştirici oturumu bir sahibin onayını istiyor (varsayılan politika
 onu onaylayacak kimse yok. Sahip önceden "açık" bir pencere bırakmadıysa
 panelde yol yok. Bu, #26'nın (tek sahip giderse) ikinci yüzü; PLAN'ın
 karar 6'sına not düşüldü. KURULUM §5.0 bugünkü önlemi yazıyor: ikinci
-bir sahip hesabı.
+bir sahip hesabı. *(2026-12-24: kapandı, X15.)*
 
 ### Ölçüldü
 
@@ -26217,3 +26217,30 @@ konusu. Ve maskeli kipte bir haftaya kadar olan aralıklar %5–7 yavaşladı
 Yayımlanmamış şema 24'ü `full` kipte koşturmuş bir makine varsa bir kez
 `DELETE FROM visitor_sketch_state;` gerekir, eskizler yeniden hesaplansın
 diye. Hiçbir etiket eskiz taşımadığı için KURULUM'a yazılmadı.
+
+## Son çare sunucuda — X15 (2026-12-24)
+
+Sahibin kararı: geliştirici erişimi sahibin onayına bağlı kalsın, tek
+sahip kilitlenirse kurtarma sunucudaki bir komut olsun.
+
+- **Komut yeni bir güç değil, var olanın düzgün hâli.** Sunucuda kabuğu
+  olan zaten veritabanına yazabiliyor. Komutun işi gücü vermek değil: parola
+  sormak, süre koymak, kayda geçirmek, sahibe göstermek.
+- **Kod, hazır bağlantı ya da geçici parola değil.** Kod zaten sınanmış bir
+  yoldan geçiyor (`/giris/kurtarma`, deneme hakkı, oturumların kapanması),
+  ve parolayı kişi kendisi koyuyor. Geçici parola, geliştiricinin bildiği
+  bir parola olurdu.
+- **Parola tanımlı değilse komut üretmiyor.** "Nasıl olsa kabuk var" deyip
+  geçseydi, korumasız kurulum en sessiz kurulum olurdu. Tanımlamak bir
+  satır, ve komut hangisi olduğunu söylüyor.
+- **İlk sahibin bağlantısı parola sormuyor.** Kurulumun ilk adımı, ve henüz
+  kimsenin kurulumu değil. Ölçü "hesap var mı", "sahip var mı" değil:
+  sahipsiz kalmış ama üyeleri olan kurulum birinin kurulumudur.
+- **24 saat.** Kod kişiye telefonla ya da mesajla gidiyor; daha kısası gece
+  üretilen kodu sabaha öldürür, süresizi unutulan bir mesajı yıllarca
+  anahtar yapar. Kişinin kendi kodları süresiz, çünkü kâğıtta duruyorlar.
+- **Uyarı, izin değil.** Sahip orada değilse iş yürümeli, bu yüzden onay
+  istenmiyor; oradaysa görüyor ve geri alıyor.
+
+Ders: "kimse geçemiyor" diye yazdığım iki cümle komutu bir kez
+çalıştırınca düştü. Bir şeyin **yapılamadığını** yazmak da ölçüm ister.

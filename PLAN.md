@@ -43,10 +43,10 @@ elli site). Üçüncüsü en katı kuralları koyar:
 
 ## 0.5 DURUM — tek bakışta nerede olduğumuz
 
-*Son güncelleme: 2026-12-23. Bu bölüm her turun sonunda güncellenir.*
+*Son güncelleme: 2026-12-24. Bu bölüm her turun sonunda güncellenir.*
 
-**Rakamlar** *(ölçüldü, aynı gün)*: 407 commit · 61 iç paket · 7 ikili (beş servis,
-iki araç) · 504 test dosyası, 2.409 test · test dışı 77.004 satır Go, testlerde 135.647.
+**Rakamlar** *(ölçüldü, aynı gün)*: 408 commit · 61 iç paket · 7 ikili (beş servis,
+iki araç) · 507 test dosyası, 2.418 test · test dışı 77.650 satır Go, testlerde 136.235.
 
 **Çalışan zincir:** paket ya da konteyner kurulumu → sihirbaz → devir →
 giriş ve ikinci faktör → pano, kırılımlar, teknik görünüm → ayarlar,
@@ -113,7 +113,7 @@ Açık maddelerin metni §2'de, bitmişlerin başlığı §2.1'de, ayrıntısı
 | **U** Yeni sürüme geçme | ✅ **5/5** | — |
 | **V** Panelden güncelleme | 🟡 **10/11** | V8 |
 | **W** Yanıltmayan panel | ✅ **4/4** | — |
-| **X** Sağlamlaştırma | 🟡 **11/14** | X11, X12, X13 |
+| **X** Sağlamlaştırma | 🟡 **12/15** | X11, X12, X13 |
 
 ### Sıradaki işler, önem sırasıyla
 
@@ -155,11 +155,9 @@ Hiçbiri işi durdurmuyor; her birinin varsayılanı bugünkü davranış.
    olayı; ve okuma API'sinin rolüne `panel_settings`'i okuma yetkisi
    (panelden yeniden başlatılabilsin diye). **Öneri:** son ikisi ile #27
    önce; #22 e-posta kurulmuş müşterilerde bir istek gelirse.
-5. **Tek sahip giderse (#26).** Hesabı, telefonu ve kodları kaybolan tek
-   sahibin yerine bugün kimse geçemiyor; geliştirici de giremiyor, çünkü
-   girişi sahibin onayına bağlı (senin kuralın). **Öneri:** kural kalsın,
-   kurtarma sunucuda çalıştırılan bir komut olsun. Bugünkü önlem: ikinci
-   bir sahip hesabı (KURULUM §5.0).
+5. ✅ **Tek sahip giderse (#26): karar verildi (2026-12-24).** Kural kaldı,
+   kurtarma sunucuda çalışan bir komut: `panel -recover-account` ve
+   parolalı `panel -owner-link` (X15).
 6. **Z5'in şeması.** Bakım işi yazmaya yol versin. **Öneri:** var olan
    `ca_set_compression`'a "bu çağrıda en fazla N parça" parametresi; öbür
    yol ikinci bir yetkili işlev.
@@ -285,8 +283,8 @@ Adlandırılmış, tipli, sınırları doğrulanmış işlemler; katalog §4'te.
 kabuk komutu, komut dizesi alan bir "yeniden başlat", parametresi kod,
 sorgu, dosya yolu ya da panelin bağlanacağı bir alan adı olan işlem.
 
-**Bugün:** 39 satırın 25'i var, biri (#34) yarım, 3'ü bilerek
-dışarıda, 10'u açık. Var
+**Bugün:** 39 satırın 26'sı var, biri (#34) yarım, 3'ü bilerek
+dışarıda, 9'u açık. Var
 olanların nerede olduğu ve her dilimin ölçümü
 [geçmişte](docs/gecmis/plan-B.md).
 
@@ -298,7 +296,6 @@ olanların nerede olduğu ve her dilimin ölçümü
 | 22 | e-postalı parola sıfırlama | tek kullanımlık jeton deposu → **şema**, karar 4. E-postasız ağ var: kurtarma kodu, işletmecinin tek kullanımlık kodu |
 | 23 | sahibin kapatabildiği iki faktör afişi | durumu saklanmalı → **şema**, karar 4 |
 | 24 | bütün oturumları kapat | X10'dan beri parola değiştirmek bunu yapıyor; ayrı bir düğme ancak "parolam değişmesin, yalnız oturumlar kapansın" isteği gelirse |
-| 26 | tek sahip giderse | **politika**, karar 5 |
 | 27 | API jetonu iptali | jetonlar dosyada, panel göremiyor → B5 ile birlikte, **şema** |
 | 32 | beacon tampon boyu | B3e'den beri panel servisi yeniden başlatabildiği için yeniden sorulabilir; dolu tampon ~13 MB / 10.000 olay |
 | 33 | `TestBeaconIngest` | gerçek sayıları kirletmeyen bir işaret → tasarım, belki **şema** |
@@ -864,6 +861,7 @@ ağacı), AI.2 (paket bölme), AI.3 (güvenlik denetimi).
 #### X9 — Ölü kod ve var olmayan testleri anan yorumlar ✅
 #### X10 — Parola değişince öbür cihazların oturumu kapanıyor ✅
 #### X14 — Bir sitenin kısa saklama süresi öbürünün kayıtlarını silmiyor ✅
+#### X15 — Kilitlenen tek sahip sunucudan geri alınıyor ✅
 
 ### MOD grubu — Kodda modülerlik → [docs/gecmis/plan-MOD.md](docs/gecmis/plan-MOD.md)
 

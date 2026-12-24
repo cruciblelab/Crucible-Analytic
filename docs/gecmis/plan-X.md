@@ -973,3 +973,32 @@ edip ziyaret olarak yazıyor, sonra kesiyordu.
 Yük altında 1200 koşunun 8'inde üretildi, düzeltmeden sonra 1200'de sıfır.
 İki yarının da rastlantıya bağlı olmayan kendi testi var, ikisi de
 mutasyonla kırmızı.
+
+## X15 — Kilitlenen tek sahip sunucudan geri alınıyor ✅ *(2026-12-24)*
+
+Karar 5 (#26). Sahip: *"kurtarma için geliştiricinin son çare
+erişebileceği, güvenilir olmalı"*.
+
+Önce bugünkü hâl gerçek panelde denendi, ve belgelerin söylediğinden
+farklı çıktı. "Yerine kimse geçemiyor" yanlıştı: `panel -owner-link
+yeni@adres` bütün sitelere tam yetkili ikinci bir sahip üretiyordu,
+parola sormadan, denetim kaydına yazmadan, gerçek sahip hiçbir yerde
+görmeden. Kilitlenen kişinin **kendi** adresi içinse "bu adres kayıtlı"
+deyip duruyordu. Eksik olan güç değildi: doğru komut ve iz.
+
+| Denenen (gerçek ikili, gerçek uçbirim) | Sonuç |
+|---|---|
+| Yanlış geliştirici parolası | Kod üretilmiyor, çıkış kodu 1 |
+| İki faktörü açık, telefonu ve kodları kayıp tek sahip | Kodla giriyor, hesap sayfasına düşüyor |
+| Aynı kod ikinci kez | 401 |
+| Parola tanımlı değil | Üretmiyor, `devpass`'ı söylüyor |
+| Bütün sitelerin sahibi | Uyarıyı ve tabloyu görüyor, geri alıyor |
+
+Sayfaya telefonda bakınca bir kusur daha çıktı: "Geri al" düğmesi yana
+kayan tablonun ekran dışında kalan sütunundaydı. Durum sütununa alındı.
+Yine orada: aynı adrese üretilmiş ikinci bağlantı, hesap açıldıktan sonra
+da "açık" görünüyordu; artık geçersiz sayılıyor.
+
+12 mutasyonun 11'i kırmızı. Kalan biri eşdeğer: komut yanlış parolayı
+kabul etse bile kapı boş yetki veriyor, ve depo onu ikinci kez
+reddediyor.

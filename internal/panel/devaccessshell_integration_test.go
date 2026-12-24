@@ -81,7 +81,7 @@ func TestTheShellApprovesOnlyWhenNobodyElseCan(t *testing.T) {
 	if err := store.Pool().QueryRow(ctx, `
 		SELECT count(*) FROM panel_audit_log WHERE action = $1 AND target = $2
 		   AND actor_kind = 'developer' AND actor_label = $3`,
-		ActionDevAccessApproved, fmt.Sprintf("dev_access:%d", req.ID), devAccessShellLabel).Scan(&recorded); err != nil || recorded != 1 {
+		ActionDevAccessApproved, fmt.Sprintf("dev_access:%d", req.ID), shellLabel).Scan(&recorded); err != nil || recorded != 1 {
 		t.Errorf("the approval left %d records (%v), want 1", recorded, err)
 	}
 

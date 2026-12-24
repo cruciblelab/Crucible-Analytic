@@ -71,6 +71,10 @@ func main() {
 		"mint a one-time developer access link, print it, and exit")
 	ownerLink := flag.String("owner-link", "",
 		"mint a one-time invitation for this email address, print it, and exit")
+	recoverAccount := flag.String("recover-account", "",
+		"print a one-time code that lets the owner of this email address back into their account, and exit")
+	passwordStdin := flag.Bool("password-stdin", false,
+		"read the developer password from standard input instead of asking for it (-recover-account, -owner-link)")
 	devReason := flag.String("dev-reason", "kurulum",
 		"why this developer link is being requested; recorded in the audit log")
 	migrate := flag.String("migrate-settings", "",
@@ -216,9 +220,21 @@ func main() {
 		}
 		return
 	}
-	if *ownerLink != "" {
-		if err := printOwnerLink(ctx, store, cfg, *baseURL, *ownerLink); err != nil {
-			fatal(logger, "owner link", err)
+	if *ownerLink != "" || *recoverAccount != "" {
+		gate, err := devgate.New(cfg.DeveloperGate, devgate.Options{Logger: logger, Audit: store.GateAudit()})
+		if err != nil {
+			fatal(logger, "developer password", err)
+		}
+		shell := lastResort{store: store, gate: gate, baseURL: linkBase(*baseURL, cfg),
+			ask: func() (string, error) { return askPassword(*passwordStdin) }}
+		if *recoverAccount != "" {
+			if err := shell.recoverAccount(ctx, *recoverAccount); err != nil {
+				fatal(logger, "hesap kurtarma", err)
+			}
+			return
+		}
+		if err := shell.inviteOwner(ctx, *ownerLink); err != nil {
+			fatal(logger, "sahip daveti", err)
 		}
 		return
 	}
@@ -427,6 +443,14 @@ func languageCodes(cats *ui.Catalogs) []string {
 	return codes
 }
 
+// linkBase is what a printed link starts with.
+func linkBase(baseURL string, cfg web.Config) string {
+	if baseURL == "" {
+		baseURL = "http://" + cfg.ListenAddr
+	}
+	return strings.TrimRight(baseURL, "/")
+}
+
 // printDevLink mints a one-time developer access link and writes it to
 // stdout.
 //
@@ -451,12 +475,7 @@ func printDevLink(ctx context.Context, store *panel.Store, cfg web.Config, baseU
 		}
 		fromShell = true
 	}
-	if baseURL == "" {
-		baseURL = "http://" + cfg.ListenAddr
-	}
-	baseURL = strings.TrimSuffix(baseURL, "/")
-
-	fmt.Println(baseURL + web.DevAccessPathPrefix + token)
+	fmt.Println(linkBase(baseURL, cfg) + web.DevAccessPathPrefix + token)
 	fmt.Println()
 	fmt.Printf("Tek kullanımlık. %s tarihine kadar geçerli.\n", req.RequestExpiresAt.Format("2006-01-02 15:04:05 MST"))
 	switch {
@@ -498,50 +517,6 @@ func guardedKeyNames() []string {
 		names = append(names, string(key))
 	}
 	return names
-}
-
-// printOwnerLink mints an invitation and writes it to stdout.
-//
-// The shell counterpart of the wizard's handover step, and the only way
-// back in when a customer loses the link they were sent: mail is
-// optional, so a link that cannot be reissued from a terminal would be
-// a link whose loss means editing the database by hand.
-//
-// Stdout, once, like the developer link: only the hash is stored, so
-// this is printed here or it is gone.
-func printOwnerLink(ctx context.Context, store *panel.Store, cfg web.Config, baseURL, email string) error {
-	// The sites configured now, so that the link grants what the lines
-	// below say it does. None saved yet leaves it to the moment it is used.
-	var sites []string
-	value, err := store.GetSetting(ctx, panel.KeyBeaconSites, "")
-	if err != nil {
-		return err
-	}
-	if saved, ok := value.([]string); ok {
-		sites = saved
-	}
-	token, claim, err := store.CreateOwnerClaim(ctx, email, "", sites, panel.Principal{
-		Kind: panel.PrincipalUser, Label: "kabuk",
-	}, 0)
-	if err != nil {
-		return err
-	}
-	if baseURL == "" {
-		baseURL = "http://" + cfg.ListenAddr
-	}
-
-	fmt.Println()
-	fmt.Printf("%s için tek kullanımlık davet bağlantısı:\n\n", claim.Email)
-	fmt.Printf("    %s%s\n\n", strings.TrimRight(baseURL, "/"), web.ClaimPathPrefix+token)
-	fmt.Println("Bu bağlantı bir kez çalışır ve yalnız hash'i saklandı — bir daha")
-	fmt.Println("gösterilemez. Kullanan kişi parolasını belirler, hesabı oluşur ve")
-	if len(claim.Sites) > 0 {
-		fmt.Printf("şu sitelerin sahibi olur: %s\n", strings.Join(claim.Sites, ", "))
-	} else {
-		fmt.Println("o an yapılandırılmış her sitenin sahibi olur.")
-	}
-	fmt.Printf("Geçerlilik süresi: %s\n", claim.ExpiresAt.Format("2006-01-02 15:04 MST"))
-	return nil
 }
 
 // migrateSettings copies a service's config-file values into the

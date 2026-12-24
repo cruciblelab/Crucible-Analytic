@@ -115,12 +115,44 @@ type devAccessRow struct {
 type devAccessPage struct {
 	Pending []devAccessRow
 	Recent  []devAccessRow
+	// Handed is what the operator made without asking anybody: owners'
+	// invitations and one-time codes (panel/handedkeys.go).
+	Handed []handedKeyRow
 	// Empty means nothing has ever been requested on this deployment,
 	// which wants a different sentence from "nothing is pending".
 	Empty bool
 
 	Message string
 	Failed  bool
+}
+
+// handedKeyRow is one of them as the owner sees it.
+type handedKeyRow struct {
+	panel.HandedKey
+	What  string
+	State string
+	// Used is the zero time when it never was; From is where from.
+	Used time.Time
+	From string
+}
+
+func handedKeyRowFor(lang *ui.Language, k panel.HandedKey) handedKeyRow {
+	row := handedKeyRow{HandedKey: k, What: lang.T("erisim.verilen.kod")}
+	if k.Kind == panel.HandedOwnerLink {
+		row.What = lang.T("erisim.verilen.davet")
+	}
+	switch {
+	case k.UsedAt != nil:
+		row.State, row.Used = lang.T("erisim.durum.kullanildi"), *k.UsedAt
+		if k.UsedFrom != nil {
+			row.From = k.UsedFrom.String()
+		}
+	case k.Open:
+		row.State = lang.T("erisim.verilen.acik")
+	default:
+		row.State = lang.T("erisim.verilen.bitti")
+	}
+	return row
 }
 
 // devAccessRequestsHandler serves and processes the approval page.
@@ -221,6 +253,9 @@ func (s *Server) saveDecision(w http.ResponseWriter, r *http.Request, lang *ui.L
 	case "reddet":
 		err = s.Store.DenyDevAccess(ctx, id, by)
 		done = "erisim.reddedildi"
+	case "geri_al":
+		err = s.Store.WithdrawHandedKey(ctx, panel.HandedKeyKind(r.PostFormValue("tur")), id, by)
+		done = "erisim.verilen.geri_alindi"
 	default:
 		s.renderDevAccess(w, r, lang, p, devAccessPage{
 			Message: lang.T("erisim.hata.bilinmeyen"), Failed: true})
@@ -246,6 +281,9 @@ func (s *Server) decisionFailed(lang *ui.Language, err error) devAccessPage {
 	if errors.Is(err, panel.ErrDevAccessDecided) {
 		return devAccessPage{Message: lang.T("erisim.hata.karar_verilmis"), Failed: true}
 	}
+	if errors.Is(err, panel.ErrNotFound) {
+		return devAccessPage{Message: lang.T("erisim.verilen.artik_yok"), Failed: true}
+	}
 	s.logger().Error("panel: deciding developer access", "err", err)
 	return devAccessPage{Message: lang.T("erisim.hata.kaydedilemedi"), Failed: true}
 }
@@ -259,6 +297,16 @@ func (s *Server) renderDevAccess(w http.ResponseWriter, r *http.Request, lang *u
 		s.logger().Error("panel: listing developer access", "err", err)
 		s.Renderer.ErrorIn(w, r, http.StatusInternalServerError, lang)
 		return
+	}
+
+	handed, err := s.Store.HandedKeys(ctx, recentDevAccessLimit)
+	if err != nil {
+		s.logger().Error("panel: listing what the operator handed out", "err", err)
+		s.Renderer.ErrorIn(w, r, http.StatusInternalServerError, lang)
+		return
+	}
+	for _, k := range handed {
+		data.Handed = append(data.Handed, handedKeyRowFor(lang, k))
 	}
 
 	now := time.Now()

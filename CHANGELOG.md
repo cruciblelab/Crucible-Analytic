@@ -21,7 +21,8 @@ servislerin yüklediğini gösteriyor" maddeleri),
 `beacon_events`'e bir sütun (aşağıdaki "Sahte olaylar" maddesi) ve
 `service_heartbeat`'in yazma kuralı (aşağıdaki "Site başına collector"
 maddesi), `panel_owner_claims`'a bir sütun (aşağıdaki "Davet ve devir"
-maddesi);
+maddesi), `panel_recovery_codes`'a bir sütun (aşağıdaki "Kilitlenen tek
+sahip" maddesi);
 var olan verinin hiçbiri yeniden yazılmıyor, servis durmuyor. Sütun
 eklemesi sıkıştırılmış hipertabloda ölçüldü: sekiz sıkıştırılmış parça
 üzerinde **0 bayt** değişiklik, 519 ms.
@@ -73,6 +74,29 @@ bir kez yeniden giriş yapar.
   olmuyordu.
 - Anonim istekler denetim kaydını şişiremiyor (200 istek 41,7 MB
   yazabiliyordu).
+
+### Kilitlenen tek sahip: son çare sunucuda, ve iz bırakıyor
+
+**Kuran kişinin yapması gereken:** şema yükseltmesi (24, yukarıda), ve
+**geliştirici parolasını tanımlamak** (`devpass`, KURULUM §5.1). Kurtarma
+komutu parolasız çalışmaz; kilitlendiğiniz gün değil bugün tanımlayın.
+`panel -owner-link` kullanan bir betiğiniz varsa `-password-stdin` ekleyin.
+
+- Tek sahip parolasını, telefonunu ve kodlarını kaybederse geri dönüş yolu
+  yoktu. Yeni komut `panel -recover-account <eposta>` sunucuda geliştirici
+  parolasını sorup tek kullanımlık bir kod yazıyor; hesap, sitelerin
+  sahipliği ve ayarlar olduğu gibi kalıyor.
+- `panel -owner-link <eposta>` bütün sitelere tam yetkili yeni bir sahip
+  üretiyordu, **parola sormadan ve hiçbir yere yazmadan**. Kurulumda hesap
+  varsa artık geliştirici parolasını soruyor ve denetim kaydına yazıyor.
+- Geliştiricinin verdiği her davet ve kod **Erişim istekleri** sayfasında:
+  kime, ne zaman, kullanıldıysa nereden. Kullanılmamış olanı bütün
+  sitelerin sahibi tek düğmeyle geri alıyor, ve açık olduğu sürece her
+  sayfada uyarı görüyor. Kod kimin hesabı içinse o kişi de görüyor.
+- Geliştiricinin verdiği kod 24 saatte bitiyor; eskiden süresizdi. Kişinin
+  kendi kodları süresiz kalıyor.
+- Aynı adrese iki bağlantı üretilip biri kullanılınca öbürü artık açık
+  görünmüyor. Eskiden sayfası açılıyor, parola aldıktan sonra düşüyordu.
 
 ### Davet ve devir: siteye herkes kendi hesabıyla, kendi kabulüyle giriyor
 
@@ -834,9 +858,9 @@ hesap sayfasına düşüyor.
 - İşletmeci olmayanın isteği parola okunmadan reddediliyor. Geliştirici
   parolasının hata bütçesi bütün kurulumun; bir sahibin tahminleri onu
   herkese kapatamıyor.
-- **Ulaşamadığı durum:** kurulumdaki tek sahip. Onun geliştirici
-  oturumunu onaylayacak kimse yok. Önlem KURULUM §5.0'da: ikinci bir sahip
-  hesabı.
+- Kurulumdaki tek sahibe panelden ulaşılamıyor, çünkü geliştirici
+  oturumunu onaylayacak kimse yok. Onun yolu sunucudan: yukarıdaki
+  "Kilitlenen tek sahip" maddesi.
 
 ### Kurtarma kodu kalmayan hesaba artık "kodlarınız var" denmiyor
 

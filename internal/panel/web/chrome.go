@@ -147,7 +147,9 @@ func (s *Server) page(r *http.Request, lang *ui.Language, access panel.Access, c
 		if n := s.pendingDevAccess(r); n > 0 {
 			p.Notices = append(p.Notices, devAccessNotice(lang, p.F, n))
 		}
+		p.Notices = append(p.Notices, s.handedKeysNotice(r, lang, p.F)...)
 	}
+	p.Notices = append(p.Notices, s.codeForMeNotice(r, lang, p.F, access.Principal)...)
 	return p
 }
 
@@ -205,6 +207,50 @@ func devAccessNotice(lang *ui.Language, f *ui.Formatter, n int) ui.Notice {
 		ActionURL:   DevAccessRequestsPath,
 		ActionLabel: lang.T("erisim.afis.eylem"),
 	}
+}
+
+// handedKeysNotice tells whoever speaks for the deployment that the
+// operator made a way in: an owner's invitation or a code for somebody's
+// account. Nobody asked them, so they are told, and the page it leads to
+// ends it. A failure is logged and drawn as nothing, as pendingDevAccess.
+func (s *Server) handedKeysNotice(r *http.Request, lang *ui.Language, f *ui.Formatter) []ui.Notice {
+	n, err := s.Store.CountOpenHandedKeys(r.Context())
+	if err != nil {
+		s.logger().Error("panel: counting what the operator handed out", "err", err)
+	}
+	if n == 0 {
+		return nil
+	}
+	return []ui.Notice{{
+		Level:       ui.NoticeWarn,
+		Title:       lang.T("erisim.verilen.afis.baslik"),
+		Body:        lang.Tn("erisim.verilen.afis.govde", n, f.Number(int64(n))),
+		ActionURL:   DevAccessRequestsPath,
+		ActionLabel: lang.T("erisim.verilen.afis.eylem"),
+	}}
+}
+
+// codeForMeNotice tells a person that somebody at the server made a code
+// that opens their account. In a deployment shared by customers nobody
+// speaks for all of it, and this is the only warning there is.
+func (s *Server) codeForMeNotice(r *http.Request, lang *ui.Language, f *ui.Formatter, p panel.Principal) []ui.Notice {
+	if s.Store == nil || p.Kind != panel.PrincipalUser {
+		return nil
+	}
+	until, err := s.Store.IssuedCodeUntil(r.Context(), p.UserID)
+	if err != nil {
+		s.logger().Error("panel: looking for a code made for this account", "err", err)
+	}
+	if until.IsZero() {
+		return nil
+	}
+	return []ui.Notice{{
+		Level:       ui.NoticeWarn,
+		Title:       lang.T("hesap.verilen_kod.baslik"),
+		Body:        lang.Tf("hesap.verilen_kod.govde", f.DateTime(until)),
+		ActionURL:   AccountPath,
+		ActionLabel: lang.T("hesap.verilen_kod.eylem"),
+	}}
 }
 
 // navItem is one candidate link with the capability it needs.

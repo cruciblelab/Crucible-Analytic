@@ -107,12 +107,14 @@ type DevAccessGrant struct {
 // only while there is still nobody to ask.
 func unaskedGrantAlive() string {
 	return `((NOT auto_approved OR NOT EXISTS (SELECT 1 FROM panel_users))
-	     AND (approved_label <> '` + devAccessShellLabel + `' OR NOT ` + deploymentHasOwner() + `))`
+	     AND (approved_label <> '` + shellLabel + `' OR NOT ` + deploymentHasOwner() + `))`
 }
 
-// devAccessShellLabel is approved_label for a link approved at the server.
-// No account can be mistaken for it: an account's label is its address.
-const devAccessShellLabel = "sunucu kabuğu"
+// shellLabel names whoever acted at the server's shell, where the panel
+// knows nothing about them but that they were there: approved_label for a
+// link approved there, created_label for an invitation made there. No
+// account can be mistaken for it: an account's label is its address.
+const shellLabel = "sunucu kabuğu"
 
 // DevSessionLive reports whether the developer session opened by grant
 // id may still act, read from the grant's row on every request.
@@ -369,7 +371,7 @@ func (s *Store) ApproveDevAccessFromShell(ctx context.Context, id int64) error {
 	tag, err := s.pool.Exec(ctx, `
 		UPDATE panel_dev_access SET approved_at = now(), approved_label = $2
 		WHERE id = $1 AND approved_at IS NULL AND denied_at IS NULL AND used_at IS NULL
-		  AND request_expires_at > now() AND NOT `+deploymentHasOwner(), id, devAccessShellLabel)
+		  AND request_expires_at > now() AND NOT `+deploymentHasOwner(), id, shellLabel)
 	if err != nil {
 		return fmt.Errorf("panel: approve developer access from the shell: %w", err)
 	}
@@ -378,7 +380,7 @@ func (s *Store) ApproveDevAccessFromShell(ctx context.Context, id int64) error {
 	}
 	if err := s.Record(ctx, AuditEntry{
 		ActorKind:  PrincipalDeveloper,
-		ActorLabel: devAccessShellLabel,
+		ActorLabel: shellLabel,
 		Action:     ActionDevAccessApproved,
 		Target:     fmt.Sprintf("dev_access:%d", id),
 		Detail:     map[string]any{"why": "no account owns every site"},

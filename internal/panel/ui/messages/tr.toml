@@ -670,6 +670,36 @@ bilinmeyen = "Bu işlem tanınmıyor."
 karar_verilmis = "Bu isteğe zaten karar verilmiş ya da süresi dolmuş. Sayfayı yenileyin."
 kaydedilemedi = "Karar kaydedilemedi."
 
+# Geliştiricinin kimseye sormadan ürettiği giriş yolları (karar 5): son
+# çare, sahibin cevap veremediği gün için var. Bu yüzden sorulmuyor,
+# gösteriliyor ve geri alınabiliyor.
+[metin.erisim.verilen]
+baslik = "Geliştiricinin verdiği giriş yolları"
+ipucu = "Sunucudan ya da geliştirici oturumundan üretilen sahip davetleri ve tek kullanımlık giriş kodları. Birini siz istemediyseniz geri alın, o anda geçersiz olur. Kullanılmış bir daveti geri almak için o kişiyi Üyeler sayfasından çıkarın."
+kime = "Kime"
+uretildi = "Üretildi"
+davet = "Sahip daveti"
+kod = "Hesaba giriş kodu"
+acik = "Açık"
+bitti = "Geçersiz"
+son = "%s tarihine kadar"
+geri_al = "Geri al"
+geri_alindi = "Geri alındı. Artık çalışmıyor."
+artik_yok = "Zaten kullanılmış, süresi dolmuş ya da geri alınmış. Sayfayı yenileyin."
+
+[metin.erisim.verilen.afis]
+baslik = "Geliştirici bir giriş yolu üretti"
+eylem = "Gör, gerekirse geri al"
+
+[metin.erisim.verilen.afis.govde]
+one = "Kullanılmayı bekleyen %s davet ya da giriş kodu var."
+other = "Kullanılmayı bekleyen %s davet ya da giriş kodu var."
+
+[metin.hesap.verilen_kod]
+baslik = "Hesabınız için bir giriş kodu üretildi"
+govde = "Geliştirici, %s tarihine kadar geçerli tek kullanımlık bir kod üretti. Bu kodu bilen hesabınıza girebilir; eski kurtarma kodlarınız artık çalışmıyor. Yeni kurtarma kodları üretirseniz verilen kod o anda geçersiz olur."
+eylem = "Hesabıma git"
+
 # --- Site panosu (D1) ---
 #
 # Bu sayfa ürünün var olma sebebi: buraya kadar her şey makineyi kurdu,
@@ -906,7 +936,7 @@ uret_uyari = "Yeni kodlar üretmek eskileri geçersiz kılar."
 baslik = "Tek kullanımlık kurtarma kodu"
 govde = "%s için tek kullanımlık bir kurtarma kodu. Kişinin kullanılmamış kodları artık geçersiz."
 uyari_baslik = "Bu kod bir daha gösterilmeyecek ve sizde kalmamalı"
-uyari = "Kişiye güvenli bir yoldan iletin, sonra kendi tarafınızdan silin: kullanılana kadar bu hesabı açan bir anahtardır. Kullanıldığı anda geçersiz olur."
+uyari = "Kişiye güvenli bir yoldan iletin, sonra kendi tarafınızdan silin: kullanılana kadar bu hesabı açan bir anahtardır. Kullanıldığı anda, kullanılmazsa 24 saat sonra geçersiz olur."
 nasil = "Kişi giriş sayfasındaki \"Giremiyorum\" bağlantısından bu kodla yeni bir parola belirler; telefonuna da erişemiyorsa \"Telefonuma da erişemiyorum\" kutusunu işaretler. Girdiğinde hiç kurtarma kodu kalmamış olur; panel onu yenilerini üretebileceği hesap sayfasına götürür."
 donus = "İlettim, üyelere dön"
 
@@ -914,7 +944,7 @@ donus = "İlettim, üyelere dön"
 baslik = "Giremiyorum"
 govde = "Kurtarma kodlarınızdan birini kullanarak yeni bir parola belirleyin. Kod tek kullanımlıktır."
 kod = "Kurtarma kodu"
-kod_ipucu = "Hesabınızı açtığınızda size verilen kodlardan biri. Tireler ve boşluklar önemli değil."
+kod_ipucu = "Hesabınızı açtığınızda size verilen kodlardan biri. Tireler ve boşluklar önemli değil. Kodunuz kalmadıysa sistemi kuran kişi size tek kullanımlık bir kod verebilir."
 2fa = "Telefonuma da erişemiyorum"
 2fa_ipucu = "İşaretlerseniz iki aşamalı doğrulama kapatılır ve sonradan yeniden kurmanız gerekir. İşaretlemezseniz olduğu gibi kalır."
 gonder = "Parolamı sıfırla"

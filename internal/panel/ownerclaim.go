@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/cruciblelab/crucible-analytic/internal/devgate"
 )
 
 // Handover: turning a finished technical installation into an account
@@ -61,6 +63,12 @@ type OwnerClaim struct {
 	Sites []string
 }
 
+// openClaim is an invitation that can still be accepted. Not when its
+// address has an account by now - from another link, or from a member's
+// invitation: it creates the account, and there can only be one.
+const openClaim = `used_at IS NULL AND expires_at > now()
+	AND NOT EXISTS (SELECT 1 FROM panel_users WHERE panel_users.email = panel_owner_claims.email)`
+
 const ownerClaimColumns = `id, email, display_name, created_at, created_label, expires_at, used_at, sites`
 
 func scanOwnerClaim(row pgx.Row) (OwnerClaim, error) {
@@ -86,6 +94,74 @@ func (c OwnerClaim) Open() bool {
 // and it is recorded so that this is what they get: a site added for
 // another customer while the link sat in an inbox is not theirs.
 func (s *Store) CreateOwnerClaim(ctx context.Context, email, displayName string, sites []string,
+	by Principal, ttl time.Duration) (string, OwnerClaim, error) {
+
+	return s.createOwnerClaim(ctx, s.pool, email, displayName, sites, by, ttl)
+}
+
+// OwnerLinkGateAction is the developer password's action for inviting an
+// owner from the server's shell.
+const OwnerLinkGateAction = "owner:link"
+
+// ErrOwnerLinkNeedsPassword is an owner's invitation asked for at the
+// shell, without the developer password, on a deployment that already has
+// accounts.
+var ErrOwnerLinkNeedsPassword = errors.New("panel: inviting another owner from the server needs the developer password")
+
+// HasAccounts reports whether anybody has an account yet: the moment
+// installing ends and the owner's say begins.
+func (s *Store) HasAccounts(ctx context.Context) (bool, error) {
+	return hasAccounts(ctx, s.pool)
+}
+
+func hasAccounts(ctx context.Context, q rowQuerier) (bool, error) {
+	var exists bool
+	if err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM panel_users)`).Scan(&exists); err != nil {
+		return false, fmt.Errorf("panel: is there an account: %w", err)
+	}
+	return exists, nil
+}
+
+// CreateOwnerClaimFromShell is CreateOwnerClaim for somebody at the
+// server's shell.
+//
+// It is how an installation gets its first owner, and how one whose only
+// owner is gone gets another. The second is a way into somebody's
+// deployment that nobody there was asked about, so once an account exists
+// it takes the developer password, and in both cases it leaves a record:
+// it used to do neither (PLAN decision 5).
+func (s *Store) CreateOwnerClaimFromShell(ctx context.Context, auth devgate.Authorization,
+	email string, sites []string) (string, OwnerClaim, error) {
+
+	var token string
+	var claim OwnerClaim
+	err := s.inTx(ctx, func(tx pgx.Tx) error {
+		installed, err := hasAccounts(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if installed && !auth.Authorizes(OwnerLinkGateAction) {
+			return ErrOwnerLinkNeedsPassword
+		}
+		token, claim, err = s.createOwnerClaim(ctx, tx, email, "", sites,
+			Principal{Kind: PrincipalDeveloper, Label: shellLabel}, 0)
+		if err != nil {
+			return err
+		}
+		_, err = recordIn(ctx, tx, AuditEntry{
+			ActorKind: PrincipalDeveloper, ActorLabel: shellLabel,
+			Action: ActionOwnerClaimMinted, Target: claim.Email,
+			Detail: map[string]any{"claim_id": claim.ID, "sites": claim.Sites},
+		})
+		return err
+	})
+	if err != nil {
+		return "", OwnerClaim{}, err
+	}
+	return token, claim, nil
+}
+
+func (s *Store) createOwnerClaim(ctx context.Context, q rowQuerier, email, displayName string, sites []string,
 	by Principal, ttl time.Duration) (string, OwnerClaim, error) {
 
 	email = NormalizeEmail(email)
@@ -123,7 +199,7 @@ func (s *Store) CreateOwnerClaim(ctx context.Context, email, displayName string,
 	if len(sites) == 0 {
 		sites = nil
 	}
-	claim, err := scanOwnerClaim(s.pool.QueryRow(ctx, `
+	claim, err := scanOwnerClaim(q.QueryRow(ctx, `
 		INSERT INTO panel_owner_claims
 		  (sha256, email, display_name, created_by, created_label, expires_at, sites)
 		VALUES ($1, $2, $3, $4, $5, now() + $6::interval, $7)
@@ -149,7 +225,7 @@ func (s *Store) LookupOwnerClaim(ctx context.Context, token string) (OwnerClaim,
 	claim, err := scanOwnerClaim(s.pool.QueryRow(ctx, `
 		SELECT `+ownerClaimColumns+`
 		  FROM panel_owner_claims
-		 WHERE sha256 = $1 AND used_at IS NULL AND expires_at > now()`,
+		 WHERE sha256 = $1 AND `+openClaim,
 		hashToken(token)))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return OwnerClaim{}, ErrClaimInvalid
@@ -208,7 +284,7 @@ func (s *Store) RedeemOwnerClaim(ctx context.Context, token, passwordHash string
 		err := tx.QueryRow(ctx, `
 			UPDATE panel_owner_claims
 			   SET used_at = now(), used_from = $2
-			 WHERE sha256 = $1 AND used_at IS NULL AND expires_at > now()
+			 WHERE sha256 = $1 AND `+openClaim+`
 			RETURNING id, email, display_name, created_by, created_label, sites`,
 			hashToken(token), addrOrNull(from),
 		).Scan(&claimID, &email, &displayName, &mintedBy, &mintedLabel, &promised)
@@ -291,7 +367,7 @@ func (s *Store) OpenOwnerClaims(ctx context.Context) ([]OwnerClaim, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT `+ownerClaimColumns+`
 		  FROM panel_owner_claims
-		 WHERE used_at IS NULL AND expires_at > now()
+		 WHERE `+openClaim+`
 		 ORDER BY created_at DESC`)
 	if err != nil {
 		return nil, fmt.Errorf("panel: list invitations: %w", err)

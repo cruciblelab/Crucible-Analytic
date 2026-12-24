@@ -979,7 +979,7 @@ gerçekten şifreli olup olmadığını veritabanına sorar, ve sunucu uzaktaysa
 
 Üçünü de kuruluma başlamadan üretin.
 
-### 5.0 Müşteri kilitlenirse ne olacak — hiçbir şey yapmanız gerekmiyor
+### 5.0 Müşteri kilitlenirse ne olacak
 
 Hesap oluşturulduğunda müşteriye **sekiz tek kullanımlık kurtarma kodu**
 bir kez gösteriliyor. Parolasını unutur ya da telefonunu kaybederse,
@@ -997,6 +997,7 @@ Kodlarını da kaybederse onu **siz** geri alırsınız:
 
 Ekranda **tek** bir kod görünür:
 - kişinin kullanılmamış kodlarını o anda geçersiz kılar;
+- bir kez çalışır, kullanılmazsa 24 saat sonra kendiliğinden biter;
 - bir daha gösterilmez;
 - denetim kaydına sizin adınıza yazılır.
 
@@ -1011,13 +1012,48 @@ Neden set değil tek kod: sekiz kodun yedisi sizin elinizde, o kişinin
 hesabını açan canlı anahtarlar olarak kalırdı. Neden sitenin sahibi
 değil: kod hesabı açar, hesap başka sitelerin de üyesi olabilir.
 
-**Bu yolun ulaşamadığı tek kişi, hesabı olan tek sahiptir.** Geliştirici
-oturumu bir sahibin onayını istiyor (varsayılan "sor"). Kurulumdaki tek
-sahip hem telefonunu hem kodlarını kaybederse onu onaylayacak kimse
-kalmaz. Önlemi bugünden alın: **ikinci bir sahip hesabı** açın. İkinci
-hesap aynı kişinin başka bir e-posta adresi olabilir, kodlarını da ayrı
-bir yerde saklayın. Kalıcı çözüm sahibin kararını bekliyor (PLAN, karar
-6).
+#### Son çare: sunucudan
+
+Geliştirici oturumu bir sahibin onayını ister. Kilitlenen kişi **tek
+sahipse** onaylayacak kimse yoktur, ve panelden yol kalmaz. O zaman aynı
+kodu sunucudaki kabuktan üretirsiniz:
+
+```bash
+./bin/panel -config /etc/crucible-analytic/panel.toml \
+  -base-url https://panel.example.com -recover-account sahip@example.com
+```
+
+Konteynerde: `docker compose run --rm panel-cli panel -base-url
+https://panel.example.com -recover-account sahip@example.com`.
+
+Komut **geliştirici parolasını sorar** (yazarken görünmez), sonra kodu,
+bitiş saatini ve kişinin açacağı sayfayı yazar. Panelin çalışıyor olması
+gerekmez, veritabanının çalışıyor olması gerekir. Geliştirici parolası
+tanımlı değilse komut üretmez ve nasıl tanımlanacağını söyler (§5.1).
+Parolayı bir betikten vermeniz gerekirse `-password-stdin` kullanın;
+komut satırına yazılmaz, çünkü süreç listesinde herkese görünürdü.
+
+**Sahip gittiyse** (şirketten ayrıldı, adresine ulaşılmıyor) onun hesabını
+açmayın, yeni birini sahip yapın:
+
+```bash
+./bin/panel -config /etc/crucible-analytic/panel.toml \
+  -base-url https://panel.example.com -owner-link yeni-sahip@example.com
+```
+
+Bu, §9.4'teki devir bağlantısının aynısıdır. Kurulumda hesap varken bu
+komut da geliştirici parolasını sorar.
+
+İkisi de iz bırakır, ve bilerek öyledir:
+- denetim kaydına "sunucu kabuğu" adıyla yazılır;
+- bütün sitelerin sahibi olan hesap her sayfada bir uyarı görür;
+  **Erişim istekleri** sayfasında ne üretildiğini, kime üretildiğini ve
+  kullanıldıysa nereden kullanıldığını okur, kullanılmamış olanı tek
+  düğmeyle geri alır;
+- kod kimin hesabı içinse, o kişi de panele girebiliyorsa uyarıyı görür.
+
+Sunucuya kabuk erişimi olan biri veritabanına da yazabilir; komut ona yeni
+bir güç vermez. Aynı işi parolayla, süreyle ve kayıtla yaptırır.
 
 **Hatalı parolayla kilitlenen kişi** ise kurtarılmaya muhtaç değil:
 hesap beş hatalı denemeden sonra kısıtlanıyor ve **en geç 15 dakikada
@@ -1759,6 +1795,10 @@ Kaybederseniz kabuktan yeniden üretebilirsiniz:
 ```bash
 ./bin/panel -config /etc/crucible-analytic/panel.toml -owner-link musteri@example.com
 ```
+
+Kurulumda henüz hesap yokken komut bir şey sormaz. İlk hesap açıldıktan
+sonra geliştirici parolasını sorar, denetim kaydına yazar ve bütün
+sitelerin sahibine panelde görünür (§5.0).
 
 Bağlantı kullanıldığında tek işlemde: hesap oluşturulur, bağlantının
 üretilirken yazdığı **sitelere sahiplik** verilir, davet tüketilir. Yarısı
@@ -3514,12 +3554,9 @@ belge, okuyana **gerçek** eksikler hakkındakilere de inanmamayı
 öğretiyor, ve bu liste tam da inanılmak için var. Silinenler
 CHANGELOG'da.)*
 
-- **Parola değişikliği diğer cihazlardaki oturumları kapatmıyor.**
-- **Kurulumdaki tek sahip hem telefonunu hem kurtarma kodlarını
-  kaybederse panelden kurtarılamıyor.** Diğer herkesi işletmeci tek
-  kullanımlık bir kodla geri alıyor (§5.0). Tek sahibi ise geliştirici
-  oturumunu onaylayacak kimse kalmadığı için alamıyor. Önlem: ikinci bir
-  sahip hesabı (§5.0).
+- **Kilitlenen tek sahip panelden kurtarılamıyor, sunucudan
+  kurtarılıyor.** Onaylayacak kimse kalmadığı için bilerek böyle; komut
+  §5.0'da.
 - **Kontrol sonuçları ve elle-yapılacaklar listesi yalnız Türkçe.**
   Panelin geri kalanı Türkçe ve İngilizce.
 - **Bazı kırılımlar yalnız API'de.** Tarayıcı, işletim sistemi, dil,

@@ -84,4 +84,46 @@ chose to send, and "approve" is not a value to leave to that. */}}
 {{- else if .Data.Empty}}
 <p class="ipucu">{{t "erisim.hic_yok"}}</p>
 {{- end}}
+
+{{- if .Data.Handed}}
+<section class="bolum">
+<h2>{{t "erisim.verilen.baslik"}}</h2>
+<p class="ipucu">{{t "erisim.verilen.ipucu"}}</p>
+<div class="tablo-kaydir">
+<table class="liste">
+<thead>
+<tr>
+<th scope="col">{{t "erisim.verilen.kime"}}</th>
+<th scope="col">{{t "erisim.sutun.durum"}}</th>
+<th scope="col">{{t "erisim.verilen.uretildi"}}</th>
+</tr>
+</thead>
+<tbody>
+{{- /* The button is in the second column, not a last one of its own: on a
+phone the table scrolls sideways, and the one thing the owner came here to
+do was past the edge. */}}
+{{- range .Data.Handed}}
+<tr>
+<th scope="row">{{.Email}}<br><span class="ipucu">{{.What}}</span></th>
+<td>
+<span class="rozet{{if not .Used.IsZero}} durum-kullanildi{{end}}">{{.State}}</span>
+{{- if .Open}}<br><span class="ipucu">{{tf "erisim.verilen.son" ($.F.DateTime .ExpiresAt)}}</span>
+<form method="post" action="">
+<input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+<input type="hidden" name="islem" value="geri_al">
+<input type="hidden" name="tur" value="{{.Kind}}">
+<input type="hidden" name="istek" value="{{.ID}}">
+<button type="submit" class="tehlikeli">{{t "erisim.verilen.geri_al"}}</button>
+</form>
+{{- else if not .Used.IsZero}}<br><span class="ipucu">{{$.F.DateTime .Used}}{{with .From}} · {{.}}{{end}}</span>
+{{- end}}
+</td>
+<td>{{$.F.DateTime .CreatedAt}}</td>
+</tr>
+{{- end}}
+</tbody>
+</table>
+</div>
+</section>
+{{- end}}
 {{end}}

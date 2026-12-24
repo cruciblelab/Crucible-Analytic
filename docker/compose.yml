@@ -207,10 +207,12 @@ services:
 
   # panel-cli is the same image with no long-running command, for the
   # handful of things an operator does by hand: minting the first
-  # developer link, inviting an owner, hashing a developer password.
+  # developer link, inviting an owner, letting a locked-out owner back
+  # in, hashing a developer password.
   #
   #   docker compose run --rm panel-cli panel -dev-link -base-url https://…
   #   docker compose run --rm panel-cli panel -owner-link ahmet@example.com
+  #   docker compose run --rm panel-cli panel -recover-account ahmet@example.com
   #   docker compose run --rm panel-cli devpass
   #
   # A separate service rather than `exec` into the running panel: these

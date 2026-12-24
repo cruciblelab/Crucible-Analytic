@@ -97,6 +97,9 @@ const (
 	ActionMemberInviteUsed      = "member.invite_used"
 	ActionMemberInviteWithdrawn = "member.invite_withdrawn"
 	ActionOwnerClaimWithdrawn   = "setup.claim_withdrawn"
+	// ActionOwnerClaimMinted is an owner's invitation made at the server's
+	// shell. The wizard's handover records setup.completed instead.
+	ActionOwnerClaimMinted = "setup.claim_minted"
 
 	ActionTokenCreated = "token.created"
 	ActionTokenRevoked = "token.revoked"
@@ -109,6 +112,9 @@ const (
 	// price of having a way in at all.
 	ActionRecoveryCodesIssued = "recovery.issued"
 	ActionRecoveryCodeUsed    = "recovery.used"
+	// ActionRecoveryCodeWithdrawn is an owner ending a code the operator
+	// made for somebody, before it was used.
+	ActionRecoveryCodeWithdrawn = "recovery.withdrawn"
 
 	// Settings changes. Recorded with the old and the new value, because
 	// "who set the retention to 3650 days" is a question that gets asked

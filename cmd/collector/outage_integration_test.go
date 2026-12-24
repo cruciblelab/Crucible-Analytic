@@ -4,69 +4,15 @@ package main
 
 import (
 	"context"
-	"net/url"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/cruciblelab/crucible-analytic/internal/schemafiles"
 	"github.com/cruciblelab/crucible-analytic/internal/testdb"
+	"github.com/cruciblelab/crucible-analytic/internal/testdb/installed"
 )
-
-// installedDatabase is a database of this test's own, built the way
-// release/install.sh builds one. Its own, because a running collector
-// writes more than rows: a retention policy, a heartbeat, a rollup.
-func installedDatabase(t *testing.T, name string) *pgxpool.Pool {
-	t.Helper()
-	ctx := context.Background()
-	server := testdb.Admin(t)
-	drop := `DROP DATABASE IF EXISTS ` + name + ` WITH (FORCE)`
-	for _, sql := range []string{drop, `CREATE DATABASE ` + name} {
-		if _, err := server.Exec(ctx, sql); err != nil {
-			t.Fatalf("%s: %v", sql, err)
-		}
-	}
-	t.Cleanup(func() {
-		if _, err := server.Exec(context.Background(), drop); err != nil {
-			t.Errorf("%s: %v", drop, err)
-		}
-	})
-
-	dsn, err := url.Parse(os.Getenv("CA_SUPERUSER_DSN"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	dsn.Path = "/" + name
-	db, err := pgxpool.New(ctx, dsn.String())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(db.Close)
-	roles := strings.Join(testdb.AllRoles, ", ")
-	grants, err := os.ReadFile(filepath.Join("..", "..", "release", "sql", "grants.sql"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	statements := []string{
-		`CREATE EXTENSION IF NOT EXISTS timescaledb`,
-		`GRANT CONNECT ON DATABASE ` + name + ` TO ` + roles,
-		`GRANT USAGE ON SCHEMA public TO ` + roles,
-		`GRANT CREATE ON SCHEMA public TO schema_admin`,
-	}
-	for _, f := range schemafiles.InOrder {
-		statements = append(statements, f.SQL)
-	}
-	for _, sql := range append(statements, string(grants)) {
-		if _, err := db.Exec(ctx, sql); err != nil {
-			t.Fatalf("%.80s: %v", sql, err)
-		}
-	}
-	return db
-}
 
 // eventually asks until want or gives up.
 func eventually(t *testing.T, p *process, what string, want int, ask func() int) {
@@ -96,7 +42,7 @@ func count(t *testing.T, db *pgxpool.Pool, sql string) func() int {
 // panel: the file here asks for whole addresses and the panel chose
 // masked ones.
 func TestRecordingStartsWhenTheDatabaseComesBack(t *testing.T) {
-	db := installedDatabase(t, "ca_collector_outage")
+	db := installed.Database(t, "ca_collector_outage")
 	if _, err := db.Exec(context.Background(), `INSERT INTO panel_settings (scope, site_id, key, value)
 		VALUES ('global', '', 'privacy.ip_storage', '"masked"')`); err != nil {
 		t.Fatal(err)
@@ -124,7 +70,7 @@ func TestRecordingStartsWhenTheDatabaseComesBack(t *testing.T) {
 // A pause that was in force during the outage holds the visits of the
 // outage, though the collector heard of it only afterwards.
 func TestAPauseHeardOfLateStillHolds(t *testing.T) {
-	db := installedDatabase(t, "ca_collector_pause")
+	db := installed.Database(t, "ca_collector_pause")
 	if _, err := db.Exec(context.Background(), `INSERT INTO panel_settings (scope, site_id, key, value)
 		VALUES ('site', 'process-test', 'collection.paused_until', to_jsonb($1::text))`,
 		time.Now().Add(time.Hour).UTC().Format(time.RFC3339)); err != nil {
@@ -147,7 +93,7 @@ func TestAPauseHeardOfLateStillHolds(t *testing.T) {
 // the site is served, the log names the column, and recording starts when
 // the upgrade has added it.
 func TestASchemaThatIsBehindIsWaitedFor(t *testing.T) {
-	db := installedDatabase(t, "ca_collector_schema")
+	db := installed.Database(t, "ca_collector_schema")
 	ctx := context.Background()
 	if _, err := db.Exec(ctx, `ALTER TABLE traffic_snapshots RENAME COLUMN asn_org TO not_yet`); err != nil {
 		t.Fatal(err)
@@ -186,7 +132,7 @@ func TestAShorterRetentionLeavesTheOtherSitesVisits(t *testing.T) {
 	// This suite's database is its own; the lock is the rule for every
 	// test that writes this table (internal/invariants).
 	testdb.Lock(t, testdb.Admin(t), testdb.HeartbeatLock)
-	db := installedDatabase(t, "ca_collector_retention")
+	db := installed.Database(t, "ca_collector_retention")
 	for _, sql := range []string{
 		`INSERT INTO service_heartbeat (service, version, started_at, beat_at, config) VALUES
 			('collector@uzun', 'x', now() - interval '1 day', now(),

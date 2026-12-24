@@ -228,6 +228,9 @@ import (
 //   - panel_owner_claims.sites (X2): the sites a handover link was minted
 //     for. Without it the link granted whatever was configured on the day
 //     it was opened, another customer's site included.
+//   - panel_recovery_codes.expires_at (decision 5): when a code somebody
+//     else handed over stops working. It used to be a key to the account
+//     for as long as nobody used it.
 //
 // Additive in the sense that matters on an upgrade. ADD COLUMN is one of
 // the four DDL forms measured in O1 as accepted on a compressed
@@ -249,7 +252,7 @@ const Version = 24
 // "Together" means the pair moves in one commit, not that the number
 // always goes up. A version no release tag carries has never reached a
 // database outside this tree, so it is still being assembled and may
-// grow again - which is how 24 came to hold five things from four
+// grow again - which is how 24 came to hold changes from seven
 // phases. A version a tag *does* carry is frozen: somewhere there is a
 // database recording that number, and State.Matches compares this value
 // against it, so editing a released version's schema would put "your
@@ -264,7 +267,7 @@ const Version = 24
 // fingerprint. That package is where it belongs: it already asks git
 // what each release looked like, and it already fails rather than skips
 // when the tags are missing.
-const Fingerprint = "09f23d747fb38bceda843f553da177e7a084c58d3c052bbebd88dc4b3faa96bc"
+const Fingerprint = "8e51960e224a9fe3375e743717df40b3d0c5d02e8de54c7f168b9443a877e8c1"
 
 // FingerprintOf hashes a set of schema files.
 //
