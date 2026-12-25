@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/cruciblelab/crucible-analytic/internal/beacon"
 	"github.com/cruciblelab/crucible-analytic/internal/panel"
 	"github.com/cruciblelab/crucible-analytic/internal/panel/analytics"
 	"github.com/cruciblelab/crucible-analytic/internal/panel/ui"
@@ -159,6 +160,46 @@ func TestTheNeverDeterminedGroupIsANamedRow(t *testing.T) {
 				t.Error("an ordinary row is marked as named")
 			}
 		})
+	}
+}
+
+// TestADeviceClassIsNamedInTheReadersLanguage.
+//
+// The beacon stores one of three English words, and the page drew the
+// stored word: a shop owner reading Turkish saw "desktop" and "mobile"
+// under a heading that says "Cihaz". The classes come from the beacon's
+// own constants, so a fourth one added there fails here until it has a
+// name. A value outside the set - an older row, a newer beacon - is drawn
+// as it was stored, because a marker is worse than an English word.
+func TestADeviceClassIsNamedInTheReadersLanguage(t *testing.T) {
+	srv := newTestServer(t)
+	def := breakdownDefs[analytics.BreakdownDevices]
+	classes := []string{beacon.DeviceDesktop, beacon.DeviceMobile, beacon.DeviceTablet}
+
+	for _, lang := range srv.Renderer.Catalogs().Languages() {
+		f := ui.NewFormatter(lang, srv.zone(t.Context()))
+		rows := []analytics.Row{{Key: "saat", Count: 1, Visitors: 1}}
+		for _, class := range classes {
+			rows = append(rows, analytics.Row{Key: class, Count: 1, Visitors: 1})
+		}
+		site := siteWith(len(rows), 0, def.Kind, analytics.Breakdown{Kind: def.Kind, Total: len(rows), Rows: rows})
+		view := srv.section(lang, f, def, site, sourcePresence{}, panel.Collecting{})
+		if len(view.Rows) != len(rows) {
+			t.Fatalf("%s: got %d rows, want %d", lang.Code, len(view.Rows), len(rows))
+		}
+		if got := view.Rows[0].Label; got != "saat" {
+			t.Errorf("%s: a class nobody named is drawn as %q, want the stored value", lang.Code, got)
+		}
+		for i, class := range classes {
+			key := "pano.kirilim.cihaz.tur." + class
+			if !lang.Has(key) {
+				t.Errorf("%s has no %s", lang.Code, key)
+				continue
+			}
+			if got, want := view.Rows[i+1].Label, lang.T(key); got != want {
+				t.Errorf("%s: %q is drawn as %q, want %q", lang.Code, class, got, want)
+			}
+		}
 	}
 }
 

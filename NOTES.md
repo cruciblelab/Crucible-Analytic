@@ -26380,3 +26380,27 @@ Makinenin içindeki nginx → servis adımları düz HTTP kaldı: loopback'ten
 (Pebble) verdi; istemci gerçek certbot.
 
 Ders: kılavuzu yazan kişi onu izleyemez. Boş makine izler.
+
+## Kurulum filminde görülen üç kusur — X18 (2026-12-25)
+
+X17'nin kurulumu filme çekildi. Sahnelere kare kare bakmak, testlerin ve
+kurulumu yürüten kişinin geçtiği üç şeyi gösterdi.
+
+- **Kesik hash uyarıyor, reddetmiyor.** argon2id çözücüsü anahtarın
+  uzunluğunu hash'in kendisinden alıyor, o yüzden sonu kesilmiş bir hash
+  geçerli ama hiçbir şifreye uymuyor. Panelin açılışını durdurmak
+  reddedildi: geliştirici kapısı kapalı kalır, müşterinin paneli çalışır;
+  zarar kapının kendisinde. Uyarı hash'i yazmıyor. Uzunluk sınırı bizim
+  ürettiğimiz uzunluk; başka araçla üretilmiş kısa bir hash da uyarı alır
+  ve çalışmaya devam eder.
+- **Sözlük denetiminin bir yarısı eksikti.** Şablonlardaki anahtarlar
+  açılışta denetleniyordu, Go kodundakiler hiç. İşareti arayan test
+  sayfaları *açıyor*; bu cümle ancak bir form gönderilince çıkıyor. İki
+  denetim eklendi: kaynaktaki her sabit anahtar sözlükte olmalı, ve
+  paketteki her form cevabında işaret aranıyor. Ağaçta başka eksik çıkmadı.
+- **Cihaz sınıfı bir değer değil, bizim sözcüğümüz.** Yol, kaynak, parmak
+  izi kaydedildiği gibi gösterilir; "mobile" beacon'ın telefona verdiği ad.
+  API ve veritabanı değişmedi, yalnız panel çeviriyor. Adı olmayan bir
+  sınıf saklandığı gibi yazılıyor.
+
+Ders: bir sayfayı açan test, sayfanın verdiği cevabı okumaz.

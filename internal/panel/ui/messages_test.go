@@ -1,11 +1,16 @@
 package ui
 
 import (
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"io/fs"
 	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -516,6 +521,11 @@ func computedKeys() []string {
 	for _, id := range dashboardNamedGroups {
 		keys = append(keys, "pano.kirilim."+id+".bos_grup")
 	}
+	// The beacon's device classes. internal/panel/web checks these against
+	// the beacon's own constants.
+	for _, class := range []string{"desktop", "mobile", "tablet"} {
+		keys = append(keys, "pano.kirilim.cihaz.tur."+class)
+	}
 	return keys
 }
 
@@ -531,6 +541,83 @@ func TestEveryComputedKeyExists(t *testing.T) {
 				t.Errorf("%s does not define %q", lang.Code, key)
 			}
 		}
+	}
+}
+
+// TestEveryKeyGoCodeNamesExists is the check TestTemplatesNameNoUnknownKey
+// makes for the templates, made for the handlers.
+//
+// The welcome wizard's first page answered a save with "«kaydedildi»",
+// the marker for a key no pack defines, on the first thing a customer does
+// in this panel. The suite that reads pages for the marker could not see
+// it: it opens pages, and this sentence exists only after a form on one of
+// them is sent. A key written in the source does not need a page at all to
+// be checked.
+//
+// Two shapes are read. The first argument of T, Tf and Tn, whatever it
+// looks like; and any other literal that is spelled like a key and starts
+// with a section the base pack has, because keys also travel through
+// maps and small helpers before one of the three sees them.
+func TestEveryKeyGoCodeNamesExists(t *testing.T) {
+	base := testCatalogs(t).Base()
+	sections := map[string]bool{}
+	for _, key := range base.Keys() {
+		section, _, dotted := strings.Cut(key, ".")
+		if dotted {
+			sections[section] = true
+		}
+	}
+	spelledLikeAKey := regexp.MustCompile(`^[a-z][a-z_]*(\.[a-z0-9_]+)+$`)
+
+	sources, err := goSources()
+	if err != nil {
+		t.Fatal(err)
+	}
+	named := 0
+	for path, body := range sources {
+		if strings.HasSuffix(path, "_test.go") || !strings.Contains(path, "/internal/panel/") {
+			continue
+		}
+		files := token.NewFileSet()
+		file, err := parser.ParseFile(files, path, body, parser.SkipObjectResolution)
+		if err != nil {
+			t.Fatal(err)
+		}
+		check := func(lit *ast.BasicLit, always bool) {
+			if lit == nil || lit.Kind != token.STRING {
+				return
+			}
+			key, err := strconv.Unquote(lit.Value)
+			if err != nil {
+				t.Fatal(err)
+			}
+			section, _, _ := strings.Cut(key, ".")
+			if !always && (!spelledLikeAKey.MatchString(key) || !sections[section]) {
+				return
+			}
+			named++
+			if !base.Has(key) {
+				t.Errorf("%s: %q is not in messages/%s.toml, so a person would read %q",
+					files.Position(lit.Pos()), key, BaseLanguageCode, base.T(key))
+			}
+		}
+		ast.Inspect(file, func(n ast.Node) bool {
+			switch n := n.(type) {
+			case *ast.CallExpr:
+				method, ok := n.Fun.(*ast.SelectorExpr)
+				if ok && len(n.Args) > 0 && (method.Sel.Name == "T" || method.Sel.Name == "Tf" || method.Sel.Name == "Tn") {
+					lit, _ := n.Args[0].(*ast.BasicLit)
+					check(lit, true)
+				}
+			case *ast.BasicLit:
+				check(n, false)
+			}
+			return true
+		})
+	}
+	// A walk that finds nothing passes everything.
+	if named < 300 {
+		t.Errorf("only %d keys were found in the handlers; the walk is not reading them", named)
 	}
 }
 

@@ -150,4 +150,19 @@ func TestDeveloperPasswordCheckNeedsTheKeyList(t *testing.T) {
 	if got := checkDeveloperPassword(configured, keys, Config{}); got.Status != CheckPass {
 		t.Errorf("a configured gate gave %q (%s)", got.Status, got.Detail)
 	}
+
+	// A hash that was cut on its way into the file: "Tanımlı" would be
+	// true and useless, because nothing opens that gate.
+	cut, err := devgate.New(devgate.Config{PasswordHash: hash[:len(hash)-4]},
+		devgate.Options{Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	if err != nil {
+		t.Fatalf("devgate.New: %v", err)
+	}
+	short := checkDeveloperPassword(cut, keys, Config{})
+	if short.Status != CheckWarn {
+		t.Errorf("a hash cut short gave %q (%s), want warn", short.Status, short.Detail)
+	}
+	if short.Fix == "" {
+		t.Error("the warning about a cut hash offers no command to make a new one")
+	}
 }

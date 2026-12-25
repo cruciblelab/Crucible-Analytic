@@ -182,6 +182,40 @@ func TestNew_RefusesAMalformedHash(t *testing.T) {
 	}
 }
 
+// A hash that lost its last characters on the way into panel.toml still
+// decodes: most cuts leave valid base64 behind. It refuses every
+// password, the right one included, so the gate has to know it is short
+// and say so when the panel starts. It is not refused there: a panel that
+// runs with a dead gate today must not stop running because it was
+// updated.
+func TestNew_SaysWhenTheHashIsCutShort(t *testing.T) {
+	whole, err := argon2id.Hash(testPassword)
+	if err != nil {
+		t.Fatalf("hash: %v", err)
+	}
+	for _, lost := range []int{0, 1, 3, 4, 20} {
+		var log strings.Builder
+		gate, err := New(Config{PasswordHash: whole[:len(whole)-lost]},
+			Options{Logger: slog.New(slog.NewTextHandler(&log, nil))})
+		if err != nil {
+			t.Fatalf("%d characters lost: New: %v", lost, err)
+		}
+		if got, want := gate.HashIsShort(), lost > 0; got != want {
+			t.Errorf("%d characters lost: HashIsShort = %v, want %v", lost, got, want)
+		}
+		if got, want := strings.Contains(log.String(), "password_hash"), lost > 0; got != want {
+			t.Errorf("%d characters lost: said so at startup = %v, want %v\n%s", lost, got, want, log.String())
+		}
+		if strings.Contains(log.String(), whole[len(whole)-40:len(whole)-lost]) {
+			t.Error("the log carries the hash")
+		}
+		right := gate.Verify(context.Background(), Request{Password: testPassword, Actions: []string{"a"}})
+		if got, want := right.OK(), lost == 0; got != want {
+			t.Errorf("%d characters lost: the right password is accepted = %v, want %v", lost, got, want)
+		}
+	}
+}
+
 // Fail closed. With no developer password there is nothing to check
 // against, so the guarded settings stay at their defaults - which are
 // the privacy-preserving values, so nothing worth having is lost.

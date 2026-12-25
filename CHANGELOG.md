@@ -104,6 +104,21 @@ duruyorsa ve kurulumunuz çalışıyorsa hiçbir şey.
 - KURULUM §8'de yeni bölüm: **"Tek sunucu, tek adres: her bağlantı TLS
   ile"**. nginx, certbot, yenileme betiği ve veritabanı; hepsi denendi.
 
+### Kurulum filminde görülen üç kusur
+
+**Kuran kişinin yapması gereken:** hiçbir şey. Geliştirici şifreniz kabul
+edilmiyorsa sihirbazın kontrol adımına bakın.
+
+- Sonu kesilmiş bir geliştirici şifresi hash'i (terminalde satır bölündüğü
+  için eksik kopyalanmış) panelde "Tanımlı" görünüyordu ama doğru şifre de
+  reddediliyordu. Panel artık açılışta günlüğüne, sihirbaz da "Geliştirici
+  şifresi" satırına hash'in eksik olduğunu ve ne yapılacağını yazıyor.
+- Karşılama sihirbazında site adını ya da saat dilimini kaydedince cevap
+  olarak «kaydedildi» diye ham bir anahtar çıkıyordu. Artık "Kaydedildi."
+- "Cihazlar" tablosu `desktop`, `mobile`, `tablet` yazıyordu; artık
+  "Bilgisayar", "Telefon", "Tablet" (İngilizce panelde "Computer", "Phone",
+  "Tablet"). API'nin verdiği değerler değişmedi.
+
 ### Veritabanının bir kopyası artık kimseyi içeri almıyor
 
 **Kuran kişinin yapması gereken:** `panel.toml`'da `secret_key` varsa hiçbir

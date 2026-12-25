@@ -126,6 +126,20 @@ func CheckEncoding(encoded string) error {
 	return err
 }
 
+// IsShort reports that encoded can be read but ends sooner than anything
+// Hash writes.
+//
+// CheckEncoding cannot see this one. A hash that lost its last characters
+// while being copied is still valid base64 most of the time, so it
+// decodes, and then refuses every password including the right one. It is
+// a separate question rather than another refusal because a short hash can
+// also be a deliberate one, made elsewhere with a smaller output, and
+// that one works: the caller should say what it sees, not stop.
+func IsShort(encoded string) bool {
+	_, _, key, err := decode(encoded)
+	return err == nil && len(key) < KeyLen
+}
+
 // dummy is a real hash of a value nobody knows, computed once at init.
 //
 // VerifyDummy exists so an attempt against something that has no stored

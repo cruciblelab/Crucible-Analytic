@@ -258,6 +258,14 @@ func New(cfg Config, opts Options) (*Gate, error) {
 		opts.Now = time.Now
 	}
 
+	if argon2id.IsShort(cfg.PasswordHash) {
+		// Said, not refused: a panel that runs with this in its file
+		// today must still start after an update.
+		opts.Logger.Warn("devgate: [developer_gate] password_hash is shorter than the hash bin/devpass prints; " +
+			"if it was cut while being copied, even the right password will be refused - " +
+			"generate it again with the release package's bin/devpass")
+	}
+
 	return &Gate{
 		hash:   cfg.PasswordHash,
 		logger: opts.Logger,
@@ -273,6 +281,11 @@ func New(cfg Config, opts Options) (*Gate, error) {
 // the panel should say plainly rather than leaving the operator to
 // discover it by being refused.
 func (g *Gate) Configured() bool { return g.hash != "" }
+
+// HashIsShort reports that the configured hash ends sooner than one
+// bin/devpass prints, which is what a hash cut while being copied into
+// panel.toml looks like. Such a gate refuses the right password too.
+func (g *Gate) HashIsShort() bool { return argon2id.IsShort(g.hash) }
 
 // Verify checks a password and, on success, mints one Authorization per
 // requested action.

@@ -769,6 +769,11 @@ sutun = "Cihaz"
 sayi = "Görüntüleme"
 bos_grup = "Bilinmiyor"
 
+[metin.pano.kirilim.cihaz.tur]
+desktop = "Bilgisayar"
+mobile = "Telefon"
+tablet = "Tablet"
+
 [metin.pano.kirilim.ulke]
 baslik = "Ülkeler"
 aciklama = "Sayfa açan kişilerin ülkesi. Bu sayı ölçüm kodundan gelir — yani yalnız JavaScript çalıştıran ziyaretçileri kapsar. Karttaki bot ve insan trafiği başka bir kümeyi sayar; ikisi toplanmaz."

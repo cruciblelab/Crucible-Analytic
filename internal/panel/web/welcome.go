@@ -413,7 +413,7 @@ func (s *Server) saveSiteNames(ctx context.Context, lang *ui.Language, p panel.P
 	if saved == 0 {
 		return welcomePage{Message: lang.T("hosgeldiniz.site.yok"), Failed: true}
 	}
-	return welcomePage{Message: lang.T("kaydedildi")}
+	return welcomePage{Message: lang.T("kurulum.kaydedildi")}
 }
 
 func (s *Server) saveTimezone(ctx context.Context, lang *ui.Language, p panel.Principal,
@@ -431,7 +431,7 @@ func (s *Server) saveTimezone(ctx context.Context, lang *ui.Language, p panel.Pr
 	if err := s.Store.RecordSetting(ctx, access.Principal, panel.KeyPanelTimezone, "", zone); err != nil {
 		return welcomePage{Message: s.settingProblem(lang, err), Failed: true}
 	}
-	return welcomePage{Message: lang.T("kaydedildi")}
+	return welcomePage{Message: lang.T("kurulum.kaydedildi")}
 }
 
 func (s *Server) renderWelcome(w http.ResponseWriter, r *http.Request, lang *ui.Language,

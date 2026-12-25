@@ -46,8 +46,8 @@ elli site). Üçüncüsü en katı kuralları koyar:
 
 *Son güncelleme: 2026-12-25. Bu bölüm her turun sonunda güncellenir.*
 
-**Rakamlar** *(ölçüldü, aynı gün)*: 412 commit · 61 iç paket · 7 ikili (beş servis,
-iki araç) · 515 test dosyası, 2.440 test · test dışı 78.181 satır Go, testlerde 137.870.
+**Rakamlar** *(ölçüldü, aynı gün)*: 413 commit · 61 iç paket · 7 ikili (beş servis,
+iki araç) · 515 test dosyası, 2.443 test · test dışı 78.229 satır Go, testlerde 138.052.
 
 **Çalışan zincir:** paket ya da konteyner kurulumu → sihirbaz → devir →
 giriş ve ikinci faktör → pano, kırılımlar, teknik görünüm → ayarlar,
@@ -114,7 +114,7 @@ Açık maddelerin metni §2'de, bitmişlerin başlığı §2.1'de, ayrıntısı
 | **U** Yeni sürüme geçme | ✅ **5/5** | — |
 | **V** Panelden güncelleme | 🟡 **10/11** | V8 |
 | **W** Yanıltmayan panel | ✅ **4/4** | — |
-| **X** Sağlamlaştırma | 🟡 **14/17** | X11, X12, X13 |
+| **X** Sağlamlaştırma | 🟡 **15/18** | X11, X12, X13 |
 
 ### Sıradaki işler, önem sırasıyla
 
@@ -869,6 +869,7 @@ ağacı), AI.2 (paket bölme), AI.3 (güvenlik denetimi).
 #### X15 — Kilitlenen tek sahip sunucudan geri alınıyor ✅
 #### X16 — Veritabanının bir kopyası kimseyi içeri almıyor ✅
 #### X17 — Boş bir sunucuda baştan sona kurulum ✅
+#### X18 — Kurulum filminde görülen üç kusur ✅
 
 ### MOD grubu — Kodda modülerlik → [docs/gecmis/plan-MOD.md](docs/gecmis/plan-MOD.md)
 

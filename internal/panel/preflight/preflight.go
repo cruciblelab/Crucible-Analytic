@@ -959,6 +959,13 @@ func checkDeveloperPassword(gate *devgate.Gate, guarded []string, paths Config) 
 		result.Fix = devpassCommand(paths)
 		return result
 	}
+	if gate.HashIsShort() {
+		result.Status = CheckWarn
+		result.Detail = "Tanımlı ama hash, devpass'in ürettiğinden kısa. Dosyaya kopyalanırken sonu " +
+			"kesildiyse doğru şifre de kabul edilmez. Yeniden üretip satırın tamamını yazın."
+		result.Fix = devpassCommand(paths)
+		return result
+	}
 	result.Status = CheckPass
 	result.Detail = fmt.Sprintf("Tanımlı. %d ayar her değişiklikte şifre soruyor.", len(guarded))
 	return result

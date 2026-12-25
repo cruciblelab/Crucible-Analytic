@@ -103,6 +103,15 @@ type breakdownDef struct {
 	// counts visitors is not a contradiction, and the first one that
 	// exists should be a table edit rather than a wrong column heading.
 	Bots bool
+	// Worded marks a breakdown whose keys are a closed set of words this
+	// product chose, rather than something a visitor or a site supplied.
+	//
+	// A path, a referrer or a fingerprint is shown as it was recorded,
+	// because it is a value. "mobile" is not a value, it is the beacon's
+	// own name for a phone, and printing it left one English word in every
+	// Turkish customer's table. Such a key is looked up under .tur. and
+	// shown as stored when it has no name there.
+	Worded bool
 }
 
 // breakdownDefs is every breakdown this panel knows how to draw.
@@ -125,7 +134,7 @@ var breakdownDefs = map[analytics.BreakdownKind]breakdownDef{
 	},
 	analytics.BreakdownDevices: {
 		Kind: analytics.BreakdownDevices, Source: sourceBeacon,
-		Metric: metricPageviews, NamedGroup: true,
+		Metric: metricPageviews, NamedGroup: true, Worded: true,
 	},
 	analytics.BreakdownCountries: {
 		Kind: analytics.BreakdownCountries, Source: sourceBeacon,
@@ -383,6 +392,9 @@ func (s *Server) section(lang *ui.Language, f *ui.Formatter, def breakdownDef,
 		}
 		if row.KnownBot {
 			out.KnownBot = true
+		}
+		if word := key + ".tur." + row.Key; def.Worded && lang.Has(word) {
+			out.Label = lang.T(word)
 		}
 		if row.Empty && def.NamedGroup {
 			out.Label = lang.T(key + ".bos_grup")

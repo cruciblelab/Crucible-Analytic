@@ -57,7 +57,12 @@ func postWithToken(t *testing.T, c *http.Client, pageURL, token string, form url
 	if err != nil {
 		t.Fatalf("POST %s: %v", pageURL, err)
 	}
-	return resp.StatusCode, readBody(t, resp)
+	body := readBody(t, resp)
+	// The page walk in marker_integration_test.go only opens pages. An
+	// answer to a form is a page nobody can open, so it is read here,
+	// where every form this suite sends passes through.
+	assertNoMarker(t, "POST "+pageURL, body)
+	return resp.StatusCode, body
 }
 
 // sessionToken fetches a CSRF token from a page this client may see.

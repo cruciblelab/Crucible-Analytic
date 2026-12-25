@@ -1083,6 +1083,11 @@ yalnız yapılandırma dosyasından değişiyor — bkz. §12.*
 yazarsınız. Şifreyi kaybederseniz yenisini üretip satırı
 değiştirirsiniz — hash'ten geri döndürülemez, zaten amacı budur.
 
+Hash 97 karakterdir ve terminalde iki satıra bölünebilir; **tamamını**
+kopyalayın. Sonu kesilmiş bir hash'le panel açılır ama doğru şifre de
+kabul edilmez. Sihirbazın kontrol adımı bunu "Geliştirici şifresi"
+satırında, panel de açılışta günlüğüne yazarak söyler.
+
 **Öneri:** bu şifreyi müşteriye vermeyin. Onu siz tutarsınız; müşteri
 ayarı görür, kilitli olduğunu ve neden kilitli olduğunu okur, ve
 değiştirmek istediğinde size ulaşır. Bu, hukuki sorumluluğun kimde

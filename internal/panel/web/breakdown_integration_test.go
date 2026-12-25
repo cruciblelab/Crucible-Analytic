@@ -173,7 +173,7 @@ func TestTheSectionsDrawRealGroups(t *testing.T) {
 		"/fiyat",            // pages
 		"google.com",        // referrers
 		"utm_source=bulten", // campaigns (the stored campaign query)
-		"mobile",            // devices
+		"Telefon",           // devices, stored as "mobile"
 		"TR",                // countries
 		"kayit",             // events
 	} {

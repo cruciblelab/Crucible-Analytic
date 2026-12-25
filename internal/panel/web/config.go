@@ -12,6 +12,7 @@ package web
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/url"
 	"os"
 	"regexp"
@@ -241,8 +242,9 @@ func (c Config) validate() error {
 	}
 	// The gate refuses a plaintext password in the file and says so
 	// itself; surface that at startup rather than at the first attempt
-	// to change a guarded setting.
-	if _, err := devgate.New(c.DeveloperGate, devgate.Options{}); err != nil {
+	// to change a guarded setting. This Gate is thrown away, so what it
+	// would log is said once, by the one the panel keeps.
+	if _, err := devgate.New(c.DeveloperGate, devgate.Options{Logger: slog.New(slog.DiscardHandler)}); err != nil {
 		return fmt.Errorf("panel: %w", err)
 	}
 	// A malformed key is a startup error while an absent one is not.

@@ -1083,3 +1083,17 @@ nginx, dört servis, sihirbaz, devir teslim, iki faktör, posta, ziyaretçi.
 Kılavuzdaki eksikler: certbot komutu yoktu (`install.sh` var diyordu),
 collector ile panelin 443'te çakışması ve yenilenen sertifikanın
 collector'a nasıl ulaşacağı yazmıyordu. KURULUM §8'e eklendi.
+
+## X18 — Kurulum filminde görülen üç kusur ✅ *(2026-12-25)*
+
+X17'nin kurulumu filme çekildi; kayıtlara kare kare bakılırken görüldüler.
+
+| Kusur | Önce ölçülen | Test |
+|---|---|---|
+| Sonu kesilmiş geliştirici hash'i sessizce kabul ediliyor | 97 yerine 93 karakter: panel açılıyor, günlükte 0 uyarı, sihirbaz "Tanımlı", doğru şifre reddediliyor | `TestNew_SaysWhenTheHashIsCutShort`, `TestDeveloperPasswordCheckNeedsTheKeyList` |
+| Karşılama sihirbazı kaydetmeye «kaydedildi» diye cevap veriyor | site adı ve saat dilimi adımlarının ikisinde | `TestEveryKeyGoCodeNamesExists`, ve paketteki her form cevabı (`postWithToken`) |
+| Cihaz tablosu `desktop` / `mobile` yazıyor | Türkçe panelde İngilizce, saklanan değer olduğu gibi | `TestADeviceClassIsNamedInTheReadersLanguage` |
+
+On mutasyonun onu da kırmızı: dördü hash uyarısında, altısı öbür ikisinde.
+Hash uyarısı gerçek panelle de ölçüldü: kesik hash'te eski sürüm 0, yenisi
+açılışta bir uyarı yazıyor; tam hash'te ikisi de 0.

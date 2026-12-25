@@ -734,6 +734,11 @@ sutun = "Device"
 sayi = "Pageviews"
 bos_grup = "Unknown"
 
+[metin.pano.kirilim.cihaz.tur]
+desktop = "Computer"
+mobile = "Phone"
+tablet = "Tablet"
+
 [metin.pano.kirilim.ulke]
 baslik = "Countries"
 aciklama = "The country of the people who opened a page. This number comes from the measurement snippet, so it covers only visitors whose browser ran JavaScript. The bot and human traffic on the cards counts a different population; the two do not add up."
