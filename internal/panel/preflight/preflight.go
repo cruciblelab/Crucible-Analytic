@@ -169,6 +169,10 @@ type Config struct {
 	// list is three lines to supply at the call site and keeps this
 	// package a leaf.
 	GuardedKeys []string
+	// SecondFactors answers how the authenticator secrets are stored.
+	// A function rather than a query here for GuardedKeys' reason: the
+	// secrets, and the key that opens them, are the panel's.
+	SecondFactors func(context.Context) (SecondFactors, error)
 	// Now supplies the clock, for tests.
 	Now func() time.Time
 
@@ -291,6 +295,7 @@ func (c *Checker) Run(ctx context.Context, cfg Config) []CheckResult {
 		checkLogDir(cfg.LogDir),
 		checkFreeSpace(map[string]string{"veri": cfg.DataDir, "kayıt": cfg.LogDir}, cfg.MinFreeBytes),
 		c.checkBackups(ctx, cfg.Now),
+		checkSecondFactors(ctx, cfg),
 	}
 	if len(cfg.ServiceURLs) == 0 && !cfg.SkipServices {
 		results = append(results, noServiceURLs(cfg.APIURL))
@@ -1696,4 +1701,62 @@ func availableBytes(path string) (uint64, error) {
 		return 0, errors.New("ölçüm negatif çıktı")
 	}
 	return uint64(s.AvailBytes), nil
+}
+
+// SecondFactors is how the accounts' authenticator secrets are stored.
+type SecondFactors struct {
+	// KeySet reports that the panel has a secret_key.
+	KeySet bool
+	// Enrolled is how many accounts have a second factor; Clear, how many
+	// of those secrets are not encrypted; Unreadable, how many the
+	// panel's key does not open.
+	Enrolled, Clear, Unreadable int
+}
+
+// checkSecondFactors says whether a copy of the database would hand over
+// the accounts' authenticator secrets, and whether the panel can read them.
+//
+// No counts: this is on every site owner's health page, and how many
+// accounts the deployment has is the other customers' business (W1c).
+//
+// Recommended, never required. A deployment with no secret_key works, and
+// its owner may leave it that way.
+func checkSecondFactors(ctx context.Context, cfg Config) CheckResult {
+	result := CheckResult{
+		ID: "totp.sealed", Severity: SeverityRecommended,
+		Label: "İki faktör anahtarları",
+	}
+	if cfg.SecondFactors == nil {
+		result.Status, result.Detail = CheckSkip, "Bakılamadı: panel bu kontrole veritabanını vermedi."
+		return result
+	}
+	st, err := cfg.SecondFactors(ctx)
+	switch {
+	case err != nil:
+		result.Status, result.Detail = CheckSkip, "Hesaplar okunamadı: "+err.Error()
+	case st.Unreadable > 0:
+		result.Status = CheckFail
+		result.Detail = "Bazı hesapların iki faktör anahtarı açılamıyor: " + cfg.configFile("panel.toml") +
+			" içindeki secret_key, anahtarlar şifrelendiğindekinden farklı. Bu hesaplara telefondaki kodla girilemez."
+		result.Fix = "Eski secret_key'i geri yazıp paneli yeniden başlatın (sırlar yedeğinde durur). Eskisi yoksa " +
+			"bu kişiler bir kurtarma koduyla girip iki faktörü yeniden açar"
+	case !st.KeySet && st.Enrolled > 0:
+		result.Status = CheckWarn
+		result.Detail = "secret_key tanımlı değil; iki faktör anahtarları veritabanında şifresiz duruyor. " +
+			"Veritabanının bir kopyasını ele geçiren, bu kodları üretebilir."
+		result.Fix = packageInstall + "  →  eksik anahtarı üretir; sonra paneli yeniden başlatın"
+	case !st.KeySet:
+		result.Status = CheckWarn
+		result.Detail = "secret_key tanımlı değil. İki faktörü açan olursa anahtarı veritabanına şifresiz yazılır, " +
+			"ve posta parolası kaydedilemez."
+		result.Fix = packageInstall + "  →  eksik anahtarı üretir; sonra paneli yeniden başlatın"
+	case st.Clear > 0:
+		result.Status = CheckWarn
+		result.Detail = "Bazı hesapların iki faktör anahtarı henüz şifresiz. Panel bunları açılışından kısa süre sonra, " +
+			"sonra da saatte bir kendiliğinden şifreler; bir şey yapmanız gerekmez."
+	default:
+		result.Status = CheckPass
+		result.Detail = "İki faktör anahtarları veritabanında şifreli; anahtarı yalnız " + cfg.configFile("panel.toml") + " içinde."
+	}
+	return result
 }

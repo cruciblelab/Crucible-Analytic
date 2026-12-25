@@ -72,23 +72,23 @@ soruyoruz.
 ## 4. Sır tek yerde durur ve açık hâliyle hiçbir yere yazılmaz
 
 - Geri okunması gerekmeyen sır özetlenir: parola, davet bağlantısı,
-  kurtarma kodu, API jetonu.
+  kurtarma kodu, API jetonu, oturum jetonu.
 - Geri okunması gereken sır şifrelenir ve anahtarı veritabanında değil
-  dosyada durur: çalınan bir veritabanı yedeği posta parolasını açamaz.
+  dosyada durur: posta parolası ve iki faktör anahtarları.
+- İkisinin sonucu: veritabanının bir kopyası kimseyi içeri almaz.
 - Günlüğe, denetim kaydına, tanı paketine ve hata cümlesine sır girmez.
 - Parola şifresiz bağlantıdan gönderilmez. Bunu kapatan bir ayar yoktur.
 
 Tutan: `TestMemberInviteStoresNoUsableToken`,
 `TestMailPasswordIsNotStoredInTheClear`,
+`TestACopyOfTheDatabaseOpensNothing`,
 `TestNoPasswordFieldReachesATemplate`,
 `TestEveryLogKeyIsClassifiedForLeavingTheMachine`,
 `TestEveryLinkRouteIsHiddenFromTheLogs`,
 `TestProbeNeverSendsPasswordUnencrypted`
 
-**Henüz tutulmayan:** iki faktör uygulamasının anahtarı veritabanında açık
-duruyor. Tek başına giriş vermez, parola da gerekir; ama yedeği ele
-geçirenin önünden ikinci kapıyı kaldırır. İş PLAN §X16'da, sahibin
-kararını bekliyor.
+**Testin tutamadığı:** `secret_key`'i olmayan bir kurulumda iki faktör
+anahtarları açık durur. Engellenmez (madde 8), Sağlık sayfası söyler.
 
 ## 5. Ziyaretçiyi koru
 

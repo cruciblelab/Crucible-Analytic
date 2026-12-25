@@ -15,6 +15,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/cruciblelab/crucible-analytic/internal/sealed"
 )
 
 // testPanel is a real HTTP server over the real session manager and a
@@ -41,7 +43,7 @@ func newTestPanel(t *testing.T, ns string) *testPanel {
 	// secureCookies=false because httptest serves plain HTTP; a Secure
 	// cookie would never be stored and every test would silently pass
 	// by testing nothing.
-	sessions := NewSessions(store, time.Hour, false)
+	sessions := NewSessions(store, time.Hour, false, sealed.Key{})
 
 	tp := &testPanel{store: store, sessions: sessions}
 
@@ -175,7 +177,7 @@ func TestStore_RealDB_TOTPCodeCannotBeUsedTwice(t *testing.T) {
 
 	user := mustUser(t, s, ns, "user", false)
 	secret := newSecret(t)
-	if err := s.SetTOTPSecret(ctx, user.ID, secret); err != nil {
+	if err := s.SetTOTPSecret(ctx, sealed.Key{}, user.ID, secret); err != nil {
 		t.Fatalf("SetTOTPSecret: %v", err)
 	}
 
@@ -217,7 +219,7 @@ func TestStore_RealDB_ConcurrentTOTPUseAdmitsOne(t *testing.T) {
 
 	user := mustUser(t, s, ns, "user", false)
 	secret := newSecret(t)
-	if err := s.SetTOTPSecret(ctx, user.ID, secret); err != nil {
+	if err := s.SetTOTPSecret(ctx, sealed.Key{}, user.ID, secret); err != nil {
 		t.Fatalf("SetTOTPSecret: %v", err)
 	}
 

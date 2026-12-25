@@ -8,9 +8,10 @@
 // recovery codes are SHA-256 digests. Nothing needs the original, so
 // nothing keeps it.
 //
-// An SMTP password is different in kind. It has to be handed to somebody
-// else's mail server on every send, so it has to be recoverable, and no
-// amount of preferring hashes changes that. The question is therefore not
+// Two things are different in kind. An SMTP password has to be handed to
+// somebody else's mail server on every send, and an authenticator secret
+// has to produce the same code the phone does. Both have to be
+// recoverable, and no amount of preferring hashes changes that. The question is therefore not
 // "hashed or not" but "what does a copy of the database get you", and the
 // answer here is: nothing, without the key, which is in a file the
 // database has never seen.
@@ -22,8 +23,8 @@
 // it happens constantly and rarely looks like an attack: a nightly dump
 // copied to object storage, a restore into a staging box that nobody
 // hardened, a support ticket with a table attached, a decommissioned
-// replica. Every one of those hands over a working mail password if the
-// column is plaintext.
+// replica. Every one of those hands over a working mail password, and a
+// working second factor, if the column is plaintext.
 //
 // It does not protect against an attacker who has the panel process or
 // its filesystem. They have the key and the database, and the password
@@ -194,6 +195,10 @@ func (k Key) Seal(label, plaintext string) (string, error) {
 	box := k.aead.Seal(nil, nil, []byte(plaintext), []byte(label))
 	return prefix + base64.StdEncoding.EncodeToString(box), nil
 }
+
+// IsSealed reports whether a stored value is in this package's format,
+// for a column that also holds values from before it was sealed.
+func IsSealed(stored string) bool { return strings.HasPrefix(stored, prefix) }
 
 // Open decrypts a value sealed under the same label.
 func (k Key) Open(label, stored string) (string, error) {

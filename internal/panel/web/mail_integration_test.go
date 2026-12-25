@@ -401,7 +401,7 @@ func TestEditingWithoutRetypingThePasswordKeepsIt(t *testing.T) {
 func TestWithoutAKeyThePageExplainsItself(t *testing.T) {
 	srv, store := setupSoleTenantServer(t)
 	ctx := context.Background()
-	// srv.SecretKey deliberately left zero.
+	srv.SecretKey = sealed.Key{}
 
 	owner := makeUser(t, store, "posta-anahtarsiz", false)
 	if err := store.AddMember(ctx, mailSite, owner.ID, panel.RoleOwner, panel.Grant{}); err != nil {

@@ -816,9 +816,8 @@ Kalın yazılanlar tesadüf değil, tasarım:
   panel süreci ne yaptığını silemesin diye.
 - **Panel hiçbir analitik satırını göremiyor.** Bütün sistemin dayandığı
   satır bu; §4.1'in sebebi de bu.
-- **E-posta hesabını yalnız panel okuyabiliyor.** `panel_smtp`, bu
-  veritabanındaki tek geri okunabilir sır olan giden posta şifresini
-  tutuyor — şifrelenmiş olarak, anahtarı panelin yapılandırma dosyasında
+- **E-posta hesabını yalnız panel okuyabiliyor.** `panel_smtp`, giden
+  posta şifresini tutuyor — şifrelenmiş olarak, anahtarı panelin yapılandırma dosyasında
   (§5). Ayarların içinde değil, kendi tablosunda olmasının sebebi tam
   olarak yukarıdaki `panel_settings` satırı: collector ve beacon o
   tabloyu okuyabiliyor, ve posta şifresi internete bakan iki sürecin
@@ -1725,7 +1724,7 @@ Sonradan değiştirmek için bu adıma geri dönebilirsiniz.
 **Her adım değiştirdiğini anında kaydeder.** Yarıda bırakırsanız yarım
 bir kurulum kalır — saklanan bir taslak değil.
 
-7. adım **on altı kontrol** çalıştırır. Buna ek olarak
+7. adım **on yedi kontrol** çalıştırır. Buna ek olarak
 `[service_urls]`'de adres verdiğiniz her servis için bir satır daha —
 hiç adres vermediyseniz onların yerine tek bir uyarı satırı. Kontrol
 listesi eksik olan her satırın yanına çalıştırılacak komutu yazar.
@@ -2882,7 +2881,13 @@ nerede olduğunu bilmiyor" cümlesinden zayıftır.
 Dizin 0700, dosyalar 0600, ve ikisi de yükselticinin hesabına ait. Dört
 servisin çalıştığı `crucible` hesabı onları okuyamaz. Bir yedek, o
 servislerin okumasına izin verilmeyen her satırı ve panelin parola
-hash'leriyle TOTP sırlarını taşır — yani bu izinler süs değil.
+hash'leriyle şifreli iki faktör anahtarlarını taşır — yani bu izinler
+süs değil. Oturumlar yedeğe girmez.
+
+**Bu sürümden önce alınmış yedeklerde iki faktör anahtarları açık.**
+Şifreleme geriye doğru çalışmaz. Eski bir yedeğin başkasının eline
+geçmiş olabileceğini düşünüyorsanız iki faktörü Hesap sayfasından
+kapatıp yeniden açın; eski anahtar o anda işe yaramaz olur.
 
 **Sığmıyorsa hiç başlamaz.** Tabloların gerçek boyutu ölçülür, dosya
 boyutu kötümser bir oranla tahmin edilir, diskte kalacak pay hesaba
@@ -3147,7 +3152,11 @@ sudo -u postgres psql -c "DROP DATABASE analytics_bos"
 **Sırlar yedeği yoksa** 1. adımda yalnız `install.sh`'ı çalıştırın ve
 §6'yı yeniden yapın — `site_id` ve `sites` eskisiyle **aynı** olmalı. Veri
 geri gelir, ama `ip_hash_key` yenidir: eski satırlardaki adres jetonları
-yenileriyle eşleşmez, ve kayıtlı posta şifresi yeniden yazılmak ister.
+yenileriyle eşleşmez. `panel.toml`'daki `secret_key` de yenidir: kayıtlı
+posta şifresi yeniden yazılmak ister, ve iki faktörü açık olanlar
+telefonlarındaki kodla giremez. Giriş sayfası bunu söyler; bir kurtarma
+koduyla girip iki faktörü yeniden açarlar. Kodu da olmayan tek sahip için
+§5.0, "Son çare".
 
 ### Disk: Sağlık sayfasındaki Disk bölümü
 
@@ -3493,6 +3502,13 @@ alınmaz** ve alınmasına gerek yok: eski binary fazladan bir sütunu
 görmezden gelir (`L2`), ve panel Sağlık sayfasında "veritabanı ileride"
 diye yazar. Veri kaybettiren yön diğeridir — yeni binary, eski şema — ve
 o durumda servisler zaten yazmayı reddeder.
+
+**v0.24.0+L4'e ya da daha eskisine dönüyorsanız** iki faktörü açık olanlar
+kodla giremez: panel iki faktör anahtarlarını açılışından on dakika sonra
+şifreler, ve o sürümler şifreli anahtarı okuyamaz. Kurtarma koduyla,
+"Telefonuma da erişemiyorum" kutusunu işaretleyerek girerler. Yarıda kalan
+bir güncellemenin kendiliğinden geri alınması bundan etkilenmez: o ilk
+dakika içinde olur.
 
 ---
 

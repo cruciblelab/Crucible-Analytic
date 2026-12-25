@@ -80,7 +80,7 @@ func TestTheOperatorHandsAMemberBackTheirAccount(t *testing.T) {
 		}
 	}
 	lost := recoveryFor(t, store, member)
-	enrolTOTP(t, store, member)
+	enrolTOTP(t, srv, member)
 	server := httptest.NewServer(srv.Handler())
 	defer server.Close()
 	page := server.URL + memberPath(site)
@@ -199,7 +199,7 @@ func TestTheLastCodeLeadsToTheAccountPageThroughTheSecondFactor(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	enrolTOTP(t, store, user)
+	enrolTOTP(t, srv, user)
 	server := httptest.NewServer(srv.Handler())
 	defer server.Close()
 

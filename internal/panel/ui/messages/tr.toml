@@ -301,6 +301,8 @@ ipucu = "Kod, kimlik doğrulama uygulamanızda otuz saniyede bir yenilenir."
 # faktörü sıfırlamasını isteyin" diyordu; panelde bunu yapan bir düğme hiç
 # olmadı (2026-09-28). Telefonunu kaybedenin yolu kurtarma kodu.
 telefon_yok = "Telefonuma erişemiyorum"
+okunamiyor = "Bu hesabın iki faktör anahtarı okunamıyor, bu yüzden telefonunuzdaki kod burada işe yaramaz. Panelin şifreleme anahtarı değişmiş; telefonunuzda bir sorun yok. Bir kurtarma koduyla girin: iki faktör kapanır, sonra Hesap sayfasından yeniden açarsınız. Kodunuz yoksa paneli işleten kişiden isteyin."
+kurtarma = "Kurtarma koduyla gir"
 
 [metin.siteler]
 baslik = "Siteler"

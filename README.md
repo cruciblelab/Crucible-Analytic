@@ -2060,7 +2060,16 @@ configuration file. A nightly dump, a restore into a staging box, a
 decommissioned replica. It does **not** protect against an attacker who
 has the panel process or its filesystem — they have the key too.
 
-With no `secret_key` the page still works and says so; an account with no
+The same key encrypts the second-factor secret of every panel account,
+which has to be read back too: the panel works out the same code the phone
+does. A copy of the database therefore signs nobody in. Passwords are
+argon2id, second-factor secrets are sealed, and the session table holds a
+SHA-256 of each session token rather than the token. Replacing `secret_key`
+makes the stored secrets unreadable: whoever uses a second factor signs in
+with a recovery code and turns it on again, and the sign-in page says so.
+
+With no `secret_key` second-factor secrets are stored in the clear, which
+the Health page reports. The mail page still works and says so; an account with no
 password (a local relay) can still be saved, and one with a password is
 refused rather than stored in the clear.
 

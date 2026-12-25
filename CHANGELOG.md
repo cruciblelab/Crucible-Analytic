@@ -53,6 +53,8 @@ denetlendi. Aşağıdaki maddeler bulunanlar; her birinin ölçümü
    (KURULUM §13, "Yedek"); eski kurulumda yazılamıyordu.
 5. **Panele herkes bir kez yeniden giriş yapar.** Oturumlar artık hangi
    parolayla açıldığını taşıyor; eskiler taşımıyor.
+   Girdikten sonra Sağlık'ta **İki faktör anahtarları** satırı varsa
+   yazdığını yapın; satır yoksa her şey yerinde.
 6. **`panel.toml`'da `Europe/Istanbul` dışında bir saat dilimi yazıyorsa**
    ve panelde kaydedilmemişse, Ayarlar'da bir kez kaydedin. Beacon günün
    sınırını oradan okuyor, `panel.toml`'u okuyamıyor.
@@ -74,6 +76,29 @@ bir kez yeniden giriş yapar.
   olmuyordu.
 - Anonim istekler denetim kaydını şişiremiyor (200 istek 41,7 MB
   yazabiliyordu).
+
+### Veritabanının bir kopyası artık kimseyi içeri almıyor
+
+**Kuran kişinin yapması gereken:** `panel.toml`'da `secret_key` varsa hiçbir
+şey (`install.sh` üretiyor). Sağlık sayfası yoksa söyler. Eski bir yedek ya
+da veritabanı kopyası başkasının eline geçmiş olabilirse iki faktörü kapatıp
+yeniden açın: o kopyadaki anahtarlar açık.
+
+- İki faktör uygulamalarının anahtarları veritabanında açık duruyordu.
+  Artık `secret_key` ile şifreli, her biri kendi hesabına bağlı. Var
+  olanları panel açılışından on dakika sonra kendisi şifreliyor.
+- **Daha büyüğü:** oturum jetonları da açık duruyordu. Tabloyu okuyan biri
+  bir jetonu çerez olarak kullanıp parolasız ve kodsuz giriyordu. Artık
+  yalnız özetleri duruyor. Panelin kendi yedeği bu tabloyu hiç almıyordu;
+  `pg_dump`, replika ve disk görüntüsü alıyor.
+- `secret_key` değişirse giriş sayfası kodun neden çalışmayacağını söylüyor
+  ve kurtarma koduna yönlendiriyor. Kurtarma koduyla girince iki faktör
+  kapanıyor ve Hesap sayfası açılıyor.
+- `install.sh`, yorumları silinmiş bir `panel.toml`'a `secret_key`'i son
+  tablonun içine yazıyordu ve panel açılmıyordu. Artık ilk tablonun üstüne
+  yazıyor.
+- **v0.24.0+L4'e ya da öncesine dönerseniz** iki faktörü açık olanlar
+  kurtarma koduyla girer (KURULUM §13.5, "Geri dönmek").
 
 ### Kilitlenen tek sahip: son çare sunucuda, ve iz bırakıyor
 

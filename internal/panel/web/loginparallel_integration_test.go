@@ -68,7 +68,7 @@ func atOnce(t *testing.T, c *http.Client, target string, forms []url.Values) map
 func TestParallelSecondFactorGuessesShareOneBudget(t *testing.T) {
 	srv, store := setupTestServer(t)
 	user := makeUser(t, store, "paralel-kod", false)
-	secret := enrolTOTP(t, store, user)
+	secret := enrolTOTP(t, srv, user)
 	server := httptest.NewServer(srv.Handler())
 	defer server.Close()
 
@@ -156,7 +156,7 @@ func TestParallelSprayingSharesTheAddressBudget(t *testing.T) {
 func TestARightPasswordSpendsNoGuess(t *testing.T) {
 	srv, store := setupTestServer(t)
 	user := makeUser(t, store, "dogru-parola", false)
-	enrolTOTP(t, store, user)
+	enrolTOTP(t, srv, user)
 	server := httptest.NewServer(srv.Handler())
 	defer server.Close()
 
@@ -179,7 +179,7 @@ func TestARightPasswordSpendsNoGuess(t *testing.T) {
 func TestTheAccountPageCountsPasswordGuesses(t *testing.T) {
 	srv, store := setupTestServer(t)
 	user := makeUser(t, store, "hesap-tahmin", false)
-	enrolTOTP(t, store, user)
+	enrolTOTP(t, srv, user)
 	secretUser, err := store.UserByEmail(context.Background(), user.Email)
 	if err != nil {
 		t.Fatal(err)
@@ -200,7 +200,7 @@ func TestTheAccountPageCountsPasswordGuesses(t *testing.T) {
 			c := newClient(t, server.URL)
 			signIn(t, c, server.URL, user.Email, testAccountPassword).Body.Close()
 			_, body := get(t, c, server.URL+SecondFactorPath)
-			code, err := totp.GenerateCode(secretUser.TOTPSecret, time.Now())
+			code, err := totp.GenerateCode(secretOf(t, srv, secretUser), time.Now())
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -25,13 +25,13 @@ import (
 )
 
 // enrolTOTP gives an account a second factor and returns its secret.
-func enrolTOTP(t *testing.T, store *panel.Store, user panel.User) string {
+func enrolTOTP(t *testing.T, srv *Server, user panel.User) string {
 	t.Helper()
 	key, err := panel.NewTOTPSecret(user.Email)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.SetTOTPSecret(context.Background(), user.ID, key.Secret()); err != nil {
+	if err := srv.Store.SetTOTPSecret(context.Background(), srv.SecretKey, user.ID, key.Secret()); err != nil {
 		t.Fatal(err)
 	}
 	return key.Secret()
@@ -100,7 +100,7 @@ func failuresOf(t *testing.T, email string) int {
 func TestTheSecondFactorIsCountedUntilTheSignInCompletes(t *testing.T) {
 	srv, store := setupTestServer(t)
 	user := makeUser(t, store, "totp-butce", false)
-	secret := enrolTOTP(t, store, user)
+	secret := enrolTOTP(t, srv, user)
 	server := httptest.NewServer(srv.Handler())
 	defer server.Close()
 
@@ -167,7 +167,7 @@ func TestACompletedSignInResetsTheBudget(t *testing.T) {
 	}
 
 	coded := makeUser(t, store, "butce-kodlu", false)
-	secret := enrolTOTP(t, store, coded)
+	secret := enrolTOTP(t, srv, coded)
 	client = newClient(t, server.URL)
 	for range 2 {
 		signIn(t, client, server.URL, coded.Email, "yanlis-parola-yeterince-uzun").Body.Close()
@@ -394,7 +394,7 @@ func TestAnAdminNeitherSeesNorLiftsALock(t *testing.T) {
 func TestTheSecondFactorPageLeadsToRecovery(t *testing.T) {
 	srv, store := setupTestServer(t)
 	user := makeUser(t, store, "kod-kurtarma", false)
-	enrolTOTP(t, store, user)
+	enrolTOTP(t, srv, user)
 	server := httptest.NewServer(srv.Handler())
 	defer server.Close()
 

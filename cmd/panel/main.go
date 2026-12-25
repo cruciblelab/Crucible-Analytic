@@ -157,10 +157,12 @@ func main() {
 	}
 	renderer.SetZone(zone)
 
-	// The encryption key for the stored SMTP password.
+	// The key that seals what has to be read back: the outgoing SMTP
+	// password and the accounts' authenticator secrets.
 	//
 	// Absent is a supported deployment - the mail page renders and says
-	// no password can be stored - so ErrNoKey is not fatal here. A key
+	// no password can be stored, and Health says the secrets are in
+	// clear - so ErrNoKey is not fatal here. A key
 	// that is present and malformed already failed in LoadConfig, so by
 	// this point any other error would be a bug rather than a
 	// configuration mistake; logged rather than swallowed for that
@@ -168,9 +170,10 @@ func main() {
 	secretKey, err := cfg.Secrets()
 	switch {
 	case err == nil:
-		logger.Info("panel: outgoing mail passwords will be encrypted at rest")
+		logger.Info("panel: the mail password and the second-factor secrets are encrypted at rest")
 	case errors.Is(err, sealed.ErrNoKey):
-		logger.Info("panel: no secret_key is configured; an outgoing mail account with a password cannot be saved")
+		logger.Warn("panel: no secret_key is configured; second-factor secrets are stored unencrypted " +
+			"and an outgoing mail account with a password cannot be saved")
 	default:
 		fatal(logger, "secret_key", err)
 	}
@@ -275,6 +278,13 @@ func main() {
 	// keep serving pages and say so, not refuse to start.
 	go runHousekeeping(ctx, store, logger)
 
+	// The authenticator secrets stored before they were sealed.
+	if secretKey.IsSet() {
+		go keepSecondFactorsSealed(ctx, func(ctx context.Context) (int, error) {
+			return store.SealTOTPSecrets(ctx, secretKey)
+		}, logger)
+	}
+
 	// The panel's own log tree, under the same three ages the panel
 	// offers for every service (W4a). The panel writes those settings and
 	// never applied them to itself either.
@@ -300,7 +310,7 @@ func main() {
 		fatal(logger, "developer password", err)
 	}
 
-	sessions := panel.NewSessions(store, cfg.SessionLifetime(), cfg.CookiesAreSecure())
+	sessions := panel.NewSessions(store, cfg.SessionLifetime(), cfg.CookiesAreSecure(), secretKey)
 
 	// Validated when the file was loaded; read again here because the
 	// resolver is a value the config builds, not a field it holds.
@@ -691,4 +701,40 @@ func absDir(path string) string {
 		return ""
 	}
 	return filepath.Dir(abs)
+}
+
+// sealAfter is how long the panel runs before it seals the authenticator
+// secrets it finds in clear.
+//
+// A release whose services do not come back is put back by the upgrader
+// within relupdate.HealthWindow, thirty seconds, and the panel put back may
+// be one from before 2026-12-25: it takes a sealed secret for a plain one
+// and answers every right code with "wrong". Ten minutes is far past the
+// last moment that can happen.
+const sealAfter = 10 * time.Minute
+
+// keepSecondFactorsSealed seals the clear secrets sealAfter the start, and
+// hourly from then on: a restored backup brings clear rows to a panel that
+// has been up for weeks. A quiet pass says nothing.
+func keepSecondFactorsSealed(ctx context.Context, seal func(context.Context) (int, error), logger *slog.Logger) {
+	timer := time.NewTimer(sealAfter)
+	defer timer.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-timer.C:
+		}
+		passCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+		n, err := seal(passCtx)
+		cancel()
+		if err != nil {
+			logger.Warn("panel: sealing the second-factor secrets did not finish",
+				"err", err, logging.In(logging.CategoryError))
+		}
+		if n > 0 {
+			logger.Info("panel: second-factor secrets sealed", "count", n)
+		}
+		timer.Reset(time.Hour)
+	}
 }

@@ -337,7 +337,10 @@ func (s *Server) beginTOTP(ctx context.Context, lang *ui.Language, user panel.Us
 	}
 	// Into the session, not the user row. Until a code comes back, this
 	// account has no second factor and can still be signed in to.
-	s.Sessions.PutPendingTOTP(ctx, key.Secret())
+	if err := s.Sessions.PutPendingTOTP(ctx, key.Secret()); err != nil {
+		s.logger().Error("panel: starting second-factor enrolment", "err", err)
+		return accountPage{Message: lang.T("hesap.hata.kaydedilemedi"), Failed: true}
+	}
 	return accountPage{Message: lang.T("hesap.2fa.baslatildi")}
 }
 
@@ -361,7 +364,7 @@ func (s *Server) confirmTOTP(ctx context.Context, lang *ui.Language, user panel.
 			return accountPage{Message: lang.T("hesap.hata.kaydedilemedi"), Failed: true}
 		}
 	}
-	if err := s.Store.SetTOTPSecret(ctx, user.ID, secret); err != nil {
+	if err := s.Store.SetTOTPSecret(ctx, s.SecretKey, user.ID, secret); err != nil {
 		s.logger().Error("panel: storing totp secret", "err", err)
 		return accountPage{Message: lang.T("hesap.hata.kaydedilemedi"), Failed: true}
 	}
@@ -383,7 +386,7 @@ func (s *Server) disableTOTP(ctx context.Context, lang *ui.Language, user panel.
 	if refused, ok := s.confirmPassword(ctx, lang, user, p, addr, current, "totp_disable"); !ok {
 		return refused
 	}
-	if err := s.Store.SetTOTPSecret(ctx, user.ID, ""); err != nil {
+	if err := s.Store.SetTOTPSecret(ctx, s.SecretKey, user.ID, ""); err != nil {
 		s.logger().Error("panel: clearing totp secret", "err", err)
 		return accountPage{Message: lang.T("hesap.hata.kaydedilemedi"), Failed: true}
 	}

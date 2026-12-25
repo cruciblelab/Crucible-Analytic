@@ -181,7 +181,7 @@ func TestRecovery_AnAccountWithASecondFactorStillHasToSatisfyIt(t *testing.T) {
 	ctx := context.Background()
 	user := makeUser(t, store, "kurtarma-2fa-web", false)
 	codes := recoveryFor(t, store, user)
-	if err := store.SetTOTPSecret(ctx, user.ID, "JBSWY3DPEHPK3PXP"); err != nil {
+	if err := store.SetTOTPSecret(ctx, srv.SecretKey, user.ID, "JBSWY3DPEHPK3PXP"); err != nil {
 		t.Fatal(err)
 	}
 

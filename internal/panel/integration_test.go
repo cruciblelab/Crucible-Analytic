@@ -25,6 +25,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/cruciblelab/crucible-analytic/internal/sealed"
 	"github.com/cruciblelab/crucible-analytic/internal/testdb"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -1573,7 +1574,7 @@ func TestStore_RealDB_UserMutations(t *testing.T) {
 	if err := s.SetDeveloperMode(ctx, u.ID, true); err != nil {
 		t.Fatalf("SetDeveloperMode: %v", err)
 	}
-	if err := s.SetTOTPSecret(ctx, u.ID, "JBSWY3DPEHPK3PXP"); err != nil {
+	if err := s.SetTOTPSecret(ctx, sealed.Key{}, u.ID, "JBSWY3DPEHPK3PXP"); err != nil {
 		t.Fatalf("SetTOTPSecret: %v", err)
 	}
 	if err := s.SetDisplayName(ctx, u.ID, "  Ahmet Yılmaz  "); err != nil {

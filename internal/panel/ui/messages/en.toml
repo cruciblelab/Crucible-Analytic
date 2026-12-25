@@ -272,6 +272,8 @@ ipucu = "The code changes every thirty seconds in your authenticator app."
 # to reset your second factor"; the panel never had a button that does
 # that (2026-09-28). Somebody without their phone uses a recovery code.
 telefon_yok = "I cannot reach my phone"
+okunamiyor = "This account's two-factor key cannot be read, so the code on your phone will not work here. The panel's encryption key has changed; nothing is wrong with your phone. Sign in with a recovery code: two-factor is turned off, and you turn it on again on the Account page. If you have no code, ask whoever runs this panel."
+kurtarma = "Sign in with a recovery code"
 
 [metin.siteler]
 baslik = "Sites"

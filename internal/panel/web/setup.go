@@ -786,6 +786,13 @@ func (s *Server) preflightConfig() preflight.Config {
 	if cfg.DeveloperGate == nil {
 		cfg.DeveloperGate = s.Gate
 	}
+	if cfg.SecondFactors == nil && s.Store != nil {
+		cfg.SecondFactors = func(ctx context.Context) (preflight.SecondFactors, error) {
+			st, err := s.Store.TOTPStates(ctx, s.SecretKey)
+			return preflight.SecondFactors{KeySet: s.SecretKey.IsSet(),
+				Enrolled: st.Enrolled, Clear: st.Clear, Unreadable: st.Unreadable}, err
+		}
+	}
 	return cfg
 }
 

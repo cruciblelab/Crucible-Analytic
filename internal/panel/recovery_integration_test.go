@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/cruciblelab/crucible-analytic/internal/sealed"
 )
 
 // recoveryStore is a store whose cleanup will find what these tests
@@ -149,7 +151,7 @@ func TestRecovery_TheSecondFactorIsKeptUnlessAsked(t *testing.T) {
 	ctx := context.Background()
 	user, codes := recoveryUser(t, s, "kurtarma-2fa")
 
-	if err := s.SetTOTPSecret(ctx, user.ID, "JBSWY3DPEHPK3PXP"); err != nil {
+	if err := s.SetTOTPSecret(ctx, sealed.Key{}, user.ID, "JBSWY3DPEHPK3PXP"); err != nil {
 		t.Fatalf("SetTOTPSecret: %v", err)
 	}
 	hash, err := HashPassword("iki-faktorlu-parola-77")

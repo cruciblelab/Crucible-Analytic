@@ -374,8 +374,8 @@ kategorisidir.
 
 | Tablo | Alanlar |
 |---|---|
-| `panel_users` | E-posta, görünen ad, **şifrenin argon2id özeti** (şifrenin kendisi hiçbir zaman saklanmaz), iki faktörlü kimlik doğrulama gizli anahtarı, rol bayrakları, oluşturma ve son giriş zamanı |
-| `panel_sessions` | Oturum jetonu, süre bitişi |
+| `panel_users` | E-posta, görünen ad, **şifrenin argon2id özeti** (şifrenin kendisi hiçbir zaman saklanmaz), iki faktörlü kimlik doğrulama gizli anahtarı (**şifreli**; anahtarı veritabanında değil, `panel.toml`'da), rol bayrakları, oluşturma ve son giriş zamanı |
+| `panel_sessions` | Oturum jetonunun **yalnızca SHA-256 özeti**, hangi hesaba ait olduğu, süre bitişi |
 | `panel_site_members` | Hangi kullanıcı hangi siteye hangi yetkiyle erişiyor, kimin verdiği, ve varsa **erişimin bitiş tarihi** |
 | `panel_audit_log` | Kim, ne zaman, ne yaptı; **eylemi yapanın IP'si ve User-Agent'ı** |
 | `panel_api_tokens` | Jeton adı, **yalnızca SHA-256 özeti**, yetki kapsamı, son kullanım |
@@ -733,7 +733,11 @@ sonuç.
 - **Şifreler** argon2id ile özetlenir (OWASP parametreleri). Şifrenin
   kendisi hiçbir zaman saklanmaz, günlüklenmez.
 - **İki faktörlü kimlik doğrulama** (TOTP) desteklenir; kullanılmış bir
-  kodun tekrar kullanılması engellenir.
+  kodun tekrar kullanılması engellenir. Gizli anahtarlar AES-256-GCM ile
+  şifreli saklanır. Şifreleme anahtarı (`secret_key`) tanımlı olmayan bir
+  kurulumda açık durur, ve Sağlık sayfası bunu bildirir.
+- **Oturumlar:** veritabanında jetonun kendisi değil özeti durur.
+  Veritabanının bir kopyası kimsenin oturumunu açmaz.
 - **Yetki ayrımı:** yazılımın dört bileşeni **dört ayrı veritabanı
   kullanıcısıyla** çalışır. Okuma API'si hiçbir şey yazamaz; beacon
   yalnızca tek bir tabloya ekleme yapabilir; panel analitik tablolara

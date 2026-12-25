@@ -56,7 +56,7 @@ func TestSignInInABrowser(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.SetTOTPSecret(ctx, coded.ID, key.Secret()); err != nil {
+	if err := store.SetTOTPSecret(ctx, srv.SecretKey, coded.ID, key.Secret()); err != nil {
 		t.Fatal(err)
 	}
 	code, err := totp.GenerateCode(key.Secret(), time.Now())

@@ -26308,3 +26308,36 @@ kodun içinde dağınık duruyordu.
   yanlışı tekrarlıyordu, düzeldi.
 
 Ders: bir kuralı kısa ve kesin yazmak, onu denetlemenin en ucuz yolu.
+
+## Veritabanının bir kopyası kimseyi içeri almaz — X16 (2026-12-25)
+
+Sahip: *"Şifreleyelim, şifrelemezsek bir sızıntıda sızabilir"*. İki faktör
+anahtarı `secret_key` ile şifreli, oturum jetonu özetli.
+
+- **Eski gerekçe yanlış soruyu cevaplıyordu.** Şemadaki yorum "anahtar
+  yapılandırma dosyasında durur, orayı okuyan ikisini de okur" diyordu.
+  Doğru, ama kopyanın yanında o dosya yok: döküm, replika, disk görüntüsü.
+  Posta parolası için bu ayrımı yapmıştık, kendi kapımız için yapmamışız.
+- **İstenen iş daraltılmadı, soru genişletildi.** "Şu sütunu şifrele" değil
+  "kopyayı okuyan nasıl girer". Oturum jetonu böyle çıktı, ve anahtardan
+  ağırdı: parola da istemiyordu. Kütüphanede özetlemenin düğmesi vardı
+  (`HashTokenInStore`), basılmamıştı.
+- **Test tabloları katalogdan okuyor**, adlarını bilerek değil. Yarın
+  eklenen bir panel tablosuna düşen sır da orada yakalanır.
+- **Var olan anahtarlar açılışta değil, on dakika sonra çevriliyor.**
+  Açılmayan bir sürümü yükseltici otuz saniyede geri alıyor, ve geri konan
+  panel şifreli anahtarı okuyamaz: doğru koda "yanlış" derdi. Geri almayı
+  bozan bir güvenlik düzeltmesi, düzeltmenin kendisinden pahalı.
+- **Şifreleme kimseyi çıkarmıyor.** Oturumun damgası saklanandan değil
+  anahtarın kendisinden hesaplanıyor.
+- **Okunamayan faktör "yok" sayılmıyor.** Öyle olsaydı dosyadaki bir satırı
+  değiştirmek herkesin ikinci kapısını açardı. Kapı kapalı kalıyor, sayfa
+  nedenini söylüyor, kurtarma kodu o faktörü de kaldırıyor. Hak da
+  harcanmıyor: hangi kod yazılsa olmazdı.
+- **Anahtarı olmayan kurulum durdurulmuyor.** Bugünkü gibi açık saklıyor,
+  Sağlık uyarıyor (prensip 8). İki faktörü hiç açamamak daha az korurdu.
+- **Sağlık satırı sayı söylemiyor.** Aynı sayfayı tek sitenin sahibi de
+  görüyor; kurulumda kaç hesap olduğu onun bilgisi değil.
+
+Ders: "neyi şifreleyelim" diye değil "bunu çalan ne yapabilir" diye
+sorulur. Birincisi bir sütun bulur, ikincisi kapıyı.

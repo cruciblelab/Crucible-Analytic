@@ -178,13 +178,13 @@ type Config struct {
 	// put.
 	ServiceURLs map[string]string `toml:"service_urls"`
 
-	// SecretKey encrypts the outgoing SMTP password, which has to be read
-	// back to be used. 32 bytes, as 64 hex characters or base64. See
-	// internal/sealed. The two-factor secrets have to be read back too
-	// and are not encrypted yet (PLAN §X16).
+	// SecretKey encrypts what has to be read back to be used: the outgoing
+	// SMTP password and the accounts' authenticator secrets. 32 bytes, as
+	// 64 hex characters or base64. See internal/sealed.
 	//
-	// Empty is a supported state and means exactly one thing: no mail
-	// account can be saved. The panel says so on the mail page and every
+	// Empty is a supported state and means two things: no mail account
+	// with a password can be saved, and authenticator secrets are stored
+	// in clear. The mail page says the first, Health the second, and every
 	// other page works, which is the same shape as every other optional
 	// piece here - and much better than a panel that starts, accepts a
 	// password, and stores it where a database dump hands it over.

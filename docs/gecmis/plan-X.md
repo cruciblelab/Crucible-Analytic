@@ -1025,3 +1025,42 @@ e-postadan açılıp hesap kurması. Bulunanlar:
 19 mutasyonun hepsi kırmızı; ilk koşuda biri yaşadı (LOGIN'in şifresiz
 bağlantıda parolayı vermeyi kendisinin reddetmesi sınanmıyordu), testi
 eklendi. Gecelik deneme 16 durum, 21 saniye.
+
+## X16 — Veritabanının bir kopyası kimseyi içeri almıyor ✅ *(2026-12-25)*
+
+Karar 8. Sahip: *"Şifreleyelim, şifrelemezsek bir sızıntıda sızabilir"*.
+
+İş iki faktör anahtarıydı. Önce soruyu genişletip denedik: veritabanının
+kopyasını okuyan biri gerçek panele nasıl girer? İkinci bir yol çıktı, ve
+daha kolaydı.
+
+| Kopyayı okuyan | Eskiden | Şimdi |
+|---|---|---|
+| İki faktör anahtarını okur | Evet, kodu üretir | Hayır, şifreli |
+| Kurulum sırasındaki, henüz onaylanmamış anahtarı okur | Evet, oturum satırından | Hayır, şifreli |
+| Oturum jetonunu çerez yapar | **Hesap sayfası açılıyordu, parolasız ve kodsuz** | Giriş sayfası |
+
+Panelin kendi yedeği oturumları almıyordu; `pg_dump`, replika ve disk
+görüntüsü alıyor.
+
+Gerçek ikililerle, sırayla (eski panel → yeni → eski → yeni):
+
+| Adım | Sonuç |
+|---|---|
+| Eski panelin açık yazdığı anahtarla yeni panelde kodla giriş | Çalışıyor |
+| 45 saniye sonra satır | Hâlâ açık, bilerek |
+| Eski panel geri konuyor (geri alma) | Kodla giriş çalışıyor |
+| Yeni panel kalıcı; tablodaki jetonlardan biri çerez yapılıyor | Hiçbiri açmıyor |
+| 604. saniye | Satır şifreli; açık oturum sürüyor, kodla giriş çalışıyor |
+| `secret_key` değişiyor | Giriş yok; sayfa nedenini ve yolu söylüyor |
+| Kurtarma koduyla giriş | İki faktör kapanıyor, Hesap sayfası açılıyor |
+| `secret_key` geri konuyor | Kodla giriş yeniden çalışıyor |
+
+Sağlık satırı da gerçek panelde beş durumda okundu: anahtar yok (hesap
+varken ve yokken), henüz çevrilmemiş, açılamayan, ve hepsi yerinde (satır
+çıkmıyor).
+
+28 mutasyonun hepsi kırmızı, kurulum betiğininki ayrıca. Çalışırken bir
+kusur daha çıktı: `install.sh`, yorumları temizlenmiş bir `panel.toml`'da
+`secret_key`'i dosyanın sonuna, yani `[service_urls]`'in içine yazıyordu.
+Panel onu bir servis adı sanıp açılmıyordu.

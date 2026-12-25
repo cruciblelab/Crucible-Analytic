@@ -294,7 +294,7 @@ func TestSecondFactorIsRequiredAndCannotBeSkipped(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.SetTOTPSecret(ctx, user.ID, key.Secret()); err != nil {
+	if err := store.SetTOTPSecret(ctx, srv.SecretKey, user.ID, key.Secret()); err != nil {
 		t.Fatal(err)
 	}
 

@@ -68,6 +68,9 @@ type loginPage struct {
 	// proved they know the password, and the page is more useful if it
 	// says which account they are finishing.
 	RememberedName string
+	// CodeUnusable hides the code field: this account's second factor
+	// cannot be read, so there is no code to ask for.
+	CodeUnusable bool
 }
 
 // loginHandler serves the sign-in form and processes it.
@@ -290,6 +293,18 @@ func (s *Server) secondFactorHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	next := s.rawNext(r.URL.Query().Get("next"))
+	// Before the form and before the budget: no code can be right, so none
+	// is asked for and none is counted.
+	secret, err := panel.OpenTOTP(s.SecretKey, user)
+	if err != nil {
+		s.logger().Error("panel: an account's second factor cannot be read; "+
+			"was secret_key in panel.toml replaced?", "user_id", user.ID, "err", err)
+		s.renderSecondFactor(w, r, lang, http.StatusConflict, loginPage{
+			Next: next, RememberedName: user.Name(),
+			Error: lang.T("giris.dogrulama.okunamiyor"), CodeUnusable: true,
+		})
+		return
+	}
 	switch r.Method {
 	case http.MethodGet, http.MethodHead:
 		s.renderSecondFactor(w, r, lang, http.StatusOK, loginPage{
@@ -299,14 +314,14 @@ func (s *Server) secondFactorHandler(w http.ResponseWriter, r *http.Request) {
 		if !s.acceptPost(w, r, lang) {
 			return
 		}
-		s.submitSecondFactor(w, r, lang, user)
+		s.submitSecondFactor(w, r, lang, user, secret)
 	default:
 		w.Header().Set("Allow", "GET, HEAD, POST")
 		s.Renderer.ErrorIn(w, r, http.StatusMethodNotAllowed, lang)
 	}
 }
 
-func (s *Server) submitSecondFactor(w http.ResponseWriter, r *http.Request, lang *ui.Language, user panel.User) {
+func (s *Server) submitSecondFactor(w http.ResponseWriter, r *http.Request, lang *ui.Language, user panel.User, secret string) {
 	ctx := r.Context()
 	next := s.rawNext(r.PostFormValue("next"))
 	addr := s.clientAddr(r)
@@ -332,7 +347,7 @@ func (s *Server) submitSecondFactor(w http.ResponseWriter, r *http.Request, lang
 	}
 
 	code := strings.TrimSpace(r.PostFormValue("kod"))
-	err = s.Store.VerifyTOTP(ctx, user.ID, user.TOTPSecret, code, time.Now())
+	err = s.Store.VerifyTOTP(ctx, user.ID, secret, code, time.Now())
 	switch {
 	case err == nil:
 		s.releaseAttempt(ctx, attempt)

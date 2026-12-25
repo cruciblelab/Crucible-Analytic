@@ -76,11 +76,14 @@ func (s *Store) Close() { s.pool.Close() }
 
 // User is one panel account.
 type User struct {
-	ID            int64
-	Email         string
-	DisplayName   string
-	PasswordHash  string
-	TOTPSecret    string
+	ID           int64
+	Email        string
+	DisplayName  string
+	PasswordHash string
+	// StoredTOTP is the totp_secret column as it is: sealed, clear on a
+	// deployment with no secret_key, or empty when two-factor is off.
+	// OpenTOTP is the way to the secret itself.
+	StoredTOTP    string
 	IsSuperadmin  bool
 	DeveloperMode bool
 	Disabled      bool
@@ -89,7 +92,7 @@ type User struct {
 }
 
 // HasTOTP reports whether two-factor authentication is set up.
-func (u User) HasTOTP() bool { return u.TOTPSecret != "" }
+func (u User) HasTOTP() bool { return u.StoredTOTP != "" }
 
 // Name returns the display name, falling back to the email so a user
 // created without one is never rendered as a blank row.
@@ -161,7 +164,7 @@ const userColumns = `id, email, display_name, password_hash, totp_secret,
 
 func scanUser(row pgx.Row) (User, error) {
 	var u User
-	err := row.Scan(&u.ID, &u.Email, &u.DisplayName, &u.PasswordHash, &u.TOTPSecret,
+	err := row.Scan(&u.ID, &u.Email, &u.DisplayName, &u.PasswordHash, &u.StoredTOTP,
 		&u.IsSuperadmin, &u.DeveloperMode, &u.Disabled, &u.CreatedAt, &u.LastLoginAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return User{}, ErrNotFound
@@ -273,12 +276,6 @@ func (s *Store) RehashPassword(ctx context.Context, userID int64, old, hash stri
 // see Access.Can(CapUseDeveloperMode).
 func (s *Store) SetDeveloperMode(ctx context.Context, userID int64, on bool) error {
 	return s.exec(ctx, "set developer mode", `UPDATE panel_users SET developer_mode = $2 WHERE id = $1`, userID, on)
-}
-
-// SetTOTPSecret enables two-factor authentication, or disables it when
-// secret is empty.
-func (s *Store) SetTOTPSecret(ctx context.Context, userID int64, secret string) error {
-	return s.exec(ctx, "set totp secret", `UPDATE panel_users SET totp_secret = $2 WHERE id = $1`, userID, secret)
 }
 
 // SetDisplayName updates the name shown in the UI and recorded in the

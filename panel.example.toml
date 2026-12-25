@@ -85,24 +85,27 @@ timezone = "Europe/Istanbul"
 #
 #     openssl rand -hex 32
 #
-# **Tek bir işi var:** giden posta şifresini veritabanında şifreli
-# tutmak. Bu veritabanındaki geri okunabilir tek sır o — panel parolaları
-# argon2id, davetler ve jetonlar SHA-256, hiçbirinin aslına ihtiyaç yok.
-# SMTP şifresi ise her gönderimde karşı sunucuya verilmek zorunda, yani
-# geri okunabilir olmak zorunda.
+# **İki sırrı veritabanında şifreli tutar:** giden posta şifresini ve
+# hesapların iki faktör anahtarlarını. Geri okunması gereken yalnız bu
+# ikisi: posta şifresi her gönderimde karşı sunucuya verilir, iki faktör
+# anahtarıyla da panel telefondakiyle aynı kodu hesaplar. Gerisinin aslına
+# ihtiyaç yok — panel parolaları argon2id; davetler, jetonlar ve oturumlar
+# SHA-256.
 #
 # Neyi engellediği tam olarak şu: veritabanının yapılandırma dosyası
 # olmadan ele geçmesi. Gecelik yedek, hazırlık ortamına geri yükleme,
-# hizmet dışı bırakılmış bir kopya — hepsi düz metin bir sütunu çalışan
-# bir posta şifresine çevirir. Neyi engellemediği de aynı derecede net:
+# hizmet dışı bırakılmış bir kopya — düz metin bir sütun hepsinde çalışan
+# bir posta şifresi ve giriş kodu demektir. Neyi engellemediği de aynı derecede net:
 # panel sürecine ya da bu dosyaya erişen birini durdurmaz.
 #
-# Boş bırakmak desteklenen bir durum: posta hesabı kaydedilemez, posta
-# sayfası bunu söyler, panelin geri kalanı çalışır.
+# Boş bırakmak desteklenen bir durum: parolalı posta hesabı
+# kaydedilemez, iki faktör anahtarları şifresiz yazılır, panelin geri
+# kalanı çalışır. İkisini de söyler: posta sayfası ve Sağlık.
 #
-# Değiştirirseniz kayıtlı posta şifresi açılmaz olur. Kaybedilecek tek
-# şey odur — posta sayfası durumu söyler, şifre yeniden yazılır. Bilerek
-# böyle: anahtar tek bir sütunu koruyor, şemaya dokunmuyor.
+# **Değiştirmeyin.** Değişirse kayıtlı posta şifresi yeniden yazılır, ve
+# iki faktörü açık olan herkes bir kurtarma koduyla girip iki faktörü
+# yeniden kurar. Eskisini geri yazmak ikisini de düzeltir; kopyası sırlar
+# yedeğinde durur.
 # secret_key = ""
 
 # Collector'ın bilinen-bot dosyası. Panel bunu **yazmaz**; kurulum

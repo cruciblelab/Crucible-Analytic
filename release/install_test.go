@@ -24,6 +24,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BurntSushi/toml"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/cruciblelab/crucible-analytic/internal/backup"
@@ -812,6 +813,39 @@ func TestInstallGeneratesAUsablePanelSecretKey(t *testing.T) {
 		t.Error("re-running rotated the panel secret_key; every stored mail password " +
 			"would stop opening, and invitations would quietly stop being delivered " +
 			"while the panel reported itself healthy")
+	}
+
+	// A file somebody tidied: the comments gone, the commented-out
+	// secret_key line with them. The key went to the end of the file,
+	// which is inside its last table - and with [service_urls] last the
+	// panel read it as a service's address and refused to start.
+	path := filepath.Join(conf, "panel.toml")
+	body, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kept []string
+	for _, line := range strings.Split(string(body), "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") || strings.HasPrefix(trimmed, "secret_key") {
+			continue
+		}
+		kept = append(kept, line)
+	}
+	if err := os.WriteFile(path, []byte(strings.Join(kept, "\n")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, ok := run(); !ok {
+		t.Fatalf("installing over a tidied panel.toml failed:\n%s", out)
+	}
+	var file struct {
+		SecretKey string `toml:"secret_key"`
+	}
+	if _, err := toml.DecodeFile(path, &file); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sealed.ParseKey(file.SecretKey); err != nil {
+		t.Errorf("the key install.sh added is not where the panel reads it: %v", err)
 	}
 }
 

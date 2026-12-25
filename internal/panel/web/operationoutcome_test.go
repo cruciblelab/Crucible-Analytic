@@ -58,6 +58,7 @@ var panelErrors = map[string]struct {
 	// Returned where no operation is recorded.
 	"ErrNoMailAccount":          {panel.ErrNoMailAccount, false, "mail settings"},
 	"ErrTooManyInvites":         {panel.ErrTooManyInvites, false, "members page"},
+	"ErrTOTPUnreadable":         {panel.ErrTOTPUnreadable, false, "sign-in and recovery pages"},
 	"ErrInviteInvalid":          {panel.ErrInviteInvalid, false, "accepting an invitation"},
 	"ErrInviteNeedsAccount":     {panel.ErrInviteNeedsAccount, false, "accepting an invitation"},
 	"ErrOwnershipCannotExpire":  {panel.ErrOwnershipCannotExpire, false, "members page"},

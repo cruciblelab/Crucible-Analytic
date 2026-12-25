@@ -138,7 +138,7 @@ var Excluded = map[string]string{
 	// Live tokens. Restoring them would restore somebody's open session
 	// on a machine that has been rebuilt, which is the one thing a
 	// restore must not do. They expire anyway.
-	"panel_sessions": "live session tokens; restoring a session is not restoring data",
+	"panel_sessions": "who is signed in; restoring a session is not restoring data",
 	// Rate-limiter state about failed logins. Seconds old by design.
 	"panel_login_attempts": "rate-limiter state, meaningless after a restore",
 

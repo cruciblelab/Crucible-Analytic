@@ -125,6 +125,21 @@ func (s *Server) submitRecovery(w http.ResponseWriter, r *http.Request, lang *ui
 	}
 	s.releaseAttempt(ctx, attempt)
 
+	// A second factor nobody can read - secret_key was replaced - goes with
+	// the code whether or not the box was ticked. Kept, it would send them
+	// from here to a page no code gets past, one recovery code poorer.
+	next := ""
+	if _, err := panel.OpenTOTP(s.SecretKey, result.User); errors.Is(err, panel.ErrTOTPUnreadable) {
+		if err := s.Store.SetTOTPSecret(ctx, s.SecretKey, result.User.ID, ""); err != nil {
+			s.logger().Error("panel: clearing an unreadable second factor", "err", err)
+			s.Renderer.ErrorIn(w, r, http.StatusInternalServerError, lang)
+			return
+		}
+		result.User.StoredTOTP, result.SecondFactorCleared = "", true
+		// Where it can be turned on again, and where it says it is off.
+		next = AccountPath
+	}
+
 	// Recorded before the session exists, so the trail survives a
 	// failure to sign them in. This is the one entrance that goes round
 	// both the password and the second factor, so what it says matters
@@ -158,7 +173,6 @@ func (s *Server) submitRecovery(w http.ResponseWriter, r *http.Request, lang *ui
 	// page, which says they have none and makes new ones - always the
 	// case after the operator's one-time code (B3h), and the one moment
 	// the person is sure to be looking.
-	next := ""
 	if result.Remaining == 0 {
 		next = AccountPath
 	}

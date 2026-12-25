@@ -7,11 +7,14 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"net/http"
 	"time"
 
 	"github.com/alexedwards/scs/pgxstore"
 	"github.com/alexedwards/scs/v2"
+
+	"github.com/cruciblelab/crucible-analytic/internal/sealed"
 )
 
 // Session defaults.
@@ -78,6 +81,9 @@ const (
 
 // Sessions manages signed-in state.
 type Sessions struct {
+	// key opens the second-factor secret a session is stamped with, and
+	// seals the one waiting to be confirmed.
+	key   sealed.Key
 	mgr   *scs.SessionManager
 	store *Store
 }
@@ -89,13 +95,18 @@ type Sessions struct {
 // revocation. Disabling an account or signing out ends the session
 // immediately, everywhere, rather than whenever the token happens to
 // expire.
-func NewSessions(store *Store, lifetime time.Duration, secureCookies bool) *Sessions {
+func NewSessions(store *Store, lifetime time.Duration, secureCookies bool, key sealed.Key) *Sessions {
 	if lifetime <= 0 {
 		lifetime = DefaultSessionLifetime
 	}
 
 	mgr := scs.New()
 	mgr.Store = pgxstore.NewWithConfig(store.Pool(), pgxstore.Config{TableName: "panel_sessions"})
+	// The table keeps a digest of the token, so that reading the table is
+	// not holding everybody's session. Until 2026-12-25 it kept the token
+	// itself, and one read out of a copy of the database was a signed-in
+	// browser: no password, no code.
+	mgr.HashTokenInStore = true
 	mgr.Lifetime = lifetime
 	mgr.IdleTimeout = lifetime
 	mgr.Cookie.Name = sessionCookieName
@@ -113,7 +124,7 @@ func NewSessions(store *Store, lifetime time.Duration, secureCookies bool) *Sess
 	mgr.Cookie.Secure = secureCookies
 	mgr.Cookie.Persist = true
 
-	return &Sessions{mgr: mgr, store: store}
+	return &Sessions{mgr: mgr, store: store, key: key}
 }
 
 // Middleware loads and saves the session around each request.
@@ -137,7 +148,7 @@ func (s *Sessions) LogIn(ctx context.Context, user User) error {
 	s.mgr.Remove(ctx, keyDevGrantID)
 	s.mgr.Remove(ctx, keyDevExpires)
 	s.mgr.Put(ctx, keyUserID, user.ID)
-	s.mgr.Put(ctx, keyCredential, credentialStamp(user))
+	s.mgr.Put(ctx, keyCredential, credentialStamp(s.key, user))
 	return nil
 }
 
@@ -152,10 +163,19 @@ func (s *Sessions) LogIn(ctx context.Context, user User) error {
 // The second factor is part of it. Somebody who turns it on because they
 // think they are being watched means the other browser too.
 //
+// Of the secret itself and not of how it is stored, so that sealing the
+// secrets a deployment already has does not sign everybody out. One that
+// cannot be opened stands for itself: such a session ends once, and its
+// account cannot be entered with a code anyway.
+//
 // A digest, so the session row does not become a second place the password
 // hash and the authenticator secret are kept.
-func credentialStamp(user User) string {
-	sum := sha256.Sum256([]byte("panel session\x00" + user.PasswordHash + "\x00" + user.TOTPSecret))
+func credentialStamp(key sealed.Key, user User) string {
+	secret, err := OpenTOTP(key, user)
+	if err != nil {
+		secret = user.StoredTOTP
+	}
+	sum := sha256.Sum256([]byte("panel session\x00" + user.PasswordHash + "\x00" + secret))
 	return base64.RawURLEncoding.EncodeToString(sum[:16])
 }
 
@@ -163,7 +183,7 @@ func credentialStamp(user User) string {
 // credentials the account still has. A session with no stamp was not.
 func (s *Sessions) CredentialCurrent(ctx context.Context, user User) bool {
 	got := s.mgr.GetString(ctx, keyCredential)
-	return subtle.ConstantTimeCompare([]byte(got), []byte(credentialStamp(user))) == 1
+	return subtle.ConstantTimeCompare([]byte(got), []byte(credentialStamp(s.key, user))) == 1
 }
 
 // KeepAfterCredentialChange re-stamps the session that has just changed its
@@ -179,7 +199,7 @@ func (s *Sessions) KeepAfterCredentialChange(ctx context.Context, userID int64) 
 	if err := s.mgr.RenewToken(ctx); err != nil {
 		return err
 	}
-	s.mgr.Put(ctx, keyCredential, credentialStamp(user))
+	s.mgr.Put(ctx, keyCredential, credentialStamp(s.key, user))
 	return nil
 }
 
@@ -205,7 +225,7 @@ func (s *Sessions) AwaitSecondFactor(ctx context.Context, user User) error {
 	}
 	s.mgr.Remove(ctx, keyUserID)
 	s.mgr.Put(ctx, keyPendingUserID, user.ID)
-	s.mgr.Put(ctx, keyCredential, credentialStamp(user))
+	s.mgr.Put(ctx, keyCredential, credentialStamp(s.key, user))
 	return nil
 }
 
@@ -365,17 +385,38 @@ func (s *Sessions) CheckCSRF(r *http.Request) bool {
 // covered. What actually holds that line is
 // TestEveryRouteIsEitherGuardedOrDeliberatelyNot in web/.
 
-// PutPendingTOTP stores an unconfirmed second-factor secret.
-func (s *Sessions) PutPendingTOTP(ctx context.Context, secret string) {
+// pendingTOTPLabel binds a sealed unconfirmed secret to the session store.
+const pendingTOTPLabel = "panel_sessions.pending_totp"
+
+// PutPendingTOTP stores an unconfirmed second-factor secret, sealed when
+// the deployment has a key: a minute later it is the account's.
+func (s *Sessions) PutPendingTOTP(ctx context.Context, secret string) error {
+	if s.key.IsSet() {
+		box, err := s.key.Seal(pendingTOTPLabel, secret)
+		if err != nil {
+			return fmt.Errorf("panel: sealing a second-factor secret: %w", err)
+		}
+		secret = box
+	}
 	s.mgr.Put(ctx, keyPendingTOTP, secret)
+	return nil
 }
 
-// PendingTOTP returns the unconfirmed secret, or "".
+// PendingTOTP returns the unconfirmed secret, or "". One this panel's key
+// does not open is none: enrolling starts again.
 func (s *Sessions) PendingTOTP(ctx context.Context) string {
 	if s == nil || s.mgr == nil {
 		return ""
 	}
-	return s.mgr.GetString(ctx, keyPendingTOTP)
+	stored := s.mgr.GetString(ctx, keyPendingTOTP)
+	if !sealed.IsSealed(stored) {
+		return stored
+	}
+	secret, err := s.key.Open(pendingTOTPLabel, stored)
+	if err != nil {
+		return ""
+	}
+	return secret
 }
 
 // ClearPendingTOTP forgets an unconfirmed secret.

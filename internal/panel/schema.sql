@@ -26,13 +26,15 @@ CREATE TABLE IF NOT EXISTS panel_users (
     password_hash TEXT        NOT NULL,
     -- Base32 TOTP secret, empty when two-factor is off.
     --
-    -- Stored unencrypted, deliberately. Encrypting it would need a key,
-    -- and that key would have to live in the config file next to the
-    -- database password - so anyone who could read the secret could
-    -- already read the key. It buys the appearance of protection and
-    -- not the substance. What actually protects it is the panel role
-    -- having no read access to anything else and the database not being
-    -- exposed; see the README.
+    -- Sealed with secret_key from panel.toml, bound to this row's id
+    -- (internal/panel/totpsecret.go). It cannot be a digest: the panel
+    -- has to work out the same code the phone does.
+    --
+    -- Until 2026-12-25 it was stored in clear, on the argument that
+    -- whoever can read the config file has the key as well. True, and
+    -- beside the point: a dump, a replica or a disk snapshot is the
+    -- database without that file. Still in clear on a deployment with no
+    -- secret_key; Health says so.
     totp_secret   TEXT        NOT NULL DEFAULT '',
     -- The last TOTP time step accepted for this account, so a code
     -- cannot be presented twice. Codes are valid across three 30-second
@@ -62,6 +64,9 @@ ALTER TABLE panel_users ADD COLUMN IF NOT EXISTS totp_last_step BIGINT NOT NULL 
 
 -- Session storage for alexedwards/scs. The column names and types are
 -- fixed by that package; only the table name is ours.
+--
+-- token is a SHA-256 of the cookie, not the cookie, so reading this table
+-- signs nobody in.
 CREATE TABLE IF NOT EXISTS panel_sessions (
     token  TEXT        PRIMARY KEY,
     data   BYTEA       NOT NULL,

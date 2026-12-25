@@ -303,3 +303,22 @@ func TestTheTwoEncodingsCannotBeConfused(t *testing.T) {
 		}
 	}
 }
+
+// A column that was plain text before it was sealed holds both for a
+// while, and what tells them apart is this. An authenticator secret is
+// base32 - capitals and 2 to 7 - so no plain one can look sealed.
+func TestIsSealedTellsASealedValueFromAPlainOne(t *testing.T) {
+	key, err := ParseKey(strings.Repeat("ab", KeySize))
+	if err != nil {
+		t.Fatal(err)
+	}
+	box, err := key.Seal("a.label", "JBSWY3DPEHPK3PXP")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for stored, want := range map[string]bool{box: true, "JBSWY3DPEHPK3PXP": false, "": false, "V1.AAAA": false} {
+		if got := IsSealed(stored); got != want {
+			t.Errorf("IsSealed(%q) = %v", stored, got)
+		}
+	}
+}

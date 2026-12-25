@@ -44,10 +44,10 @@ elli site). Üçüncüsü en katı kuralları koyar:
 
 ## 0.5 DURUM — tek bakışta nerede olduğumuz
 
-*Son güncelleme: 2026-12-24. Bu bölüm her turun sonunda güncellenir.*
+*Son güncelleme: 2026-12-25. Bu bölüm her turun sonunda güncellenir.*
 
-**Rakamlar** *(ölçüldü, aynı gün)*: 410 commit · 61 iç paket · 7 ikili (beş servis,
-iki araç) · 509 test dosyası, 2.424 test · test dışı 77.815 satır Go, testlerde 136.891.
+**Rakamlar** *(ölçüldü, aynı gün)*: 411 commit · 61 iç paket · 7 ikili (beş servis,
+iki araç) · 513 test dosyası, 2.435 test · test dışı 78.150 satır Go, testlerde 137.605.
 
 **Çalışan zincir:** paket ya da konteyner kurulumu → sihirbaz → devir →
 giriş ve ikinci faktör → pano, kırılımlar, teknik görünüm → ayarlar,
@@ -114,7 +114,7 @@ Açık maddelerin metni §2'de, bitmişlerin başlığı §2.1'de, ayrıntısı
 | **U** Yeni sürüme geçme | ✅ **5/5** | — |
 | **V** Panelden güncelleme | 🟡 **10/11** | V8 |
 | **W** Yanıltmayan panel | ✅ **4/4** | — |
-| **X** Sağlamlaştırma | 🟡 **12/16** | X11, X12, X13, X16 |
+| **X** Sağlamlaştırma | 🟡 **13/16** | X11, X12, X13 |
 
 ### Sıradaki işler, önem sırasıyla
 
@@ -122,30 +122,26 @@ Boy: **S** bir oturumdan az, **M** bir-iki oturum, **L** daha uzun.
 
 | # | İş | Boy | Kim |
 |---|---|---|---|
-| 1 | `main`'i ileri sarmak: gecelik koşu orada 11 Aralık'tan beri kırmızı, düzeltmesi bu dalda | S | **sen**, karar 1 |
-| 2 | X13 — canlı deneme: ekran okuyucu, elli site | M | ben, ortamı senden |
-| 3 | O4 — 90 günlük görünümün son yavaş uçları | L | karar 3, sonra ben |
-| 4 | Z5 — sıkıştırma sırasında düşen olaylar | M | karar 6, sonra ben |
-| 5 | Z3 — okuma yolunda kabul denetimi | M | karar 2, sonra ben |
-| 6 | H3 — git geçmişinde sır taraması, bağımlılık değişimini PR'da gösterme | S | ben |
-| 7 | X16 — iki faktör anahtarı veritabanında açık | M | karar 8, sonra ben |
-| 8 | V8 — geri almanın kaybolan zili | S | ben, gerçek systemd'de ölçerek |
-| 9 | E3 — README, KURULUM ve NOTES'un düzeni | M | ben |
-| 10 | X11 — ayar yazma yolu ve iki büyük dosya | M | ben |
-| 11 | P5 — onaylı temizleme düğmesi | M | ben |
-| 12 | D8, D4b — sahibe uyarı şeridi, akan pencere | M | ben |
-| 13 | B3'ün kalanı ve B5 | L | karar 4, sonra ben |
+| 1 | X13 — canlı deneme: ekran okuyucu, elli site | M | ben, ortamı senden |
+| 2 | O4 — 90 günlük görünümün son yavaş uçları | L | karar 3, sonra ben |
+| 3 | Z5 — sıkıştırma sırasında düşen olaylar | M | karar 6, sonra ben |
+| 4 | Z3 — okuma yolunda kabul denetimi | M | karar 2, sonra ben |
+| 5 | H3 — git geçmişinde sır taraması, bağımlılık değişimini PR'da gösterme | S | ben |
+| 6 | V8 — geri almanın kaybolan zili | S | ben, gerçek systemd'de ölçerek |
+| 7 | E3 — README, KURULUM ve NOTES'un düzeni | M | ben |
+| 8 | X11 — ayar yazma yolu ve iki büyük dosya | M | ben |
+| 9 | P5 — onaylı temizleme düğmesi | M | ben |
+| 10 | D8, D4b — sahibe uyarı şeridi, akan pencere | M | ben |
+| 11 | B3'ün kalanı ve B5 | L | karar 4, sonra ben |
 | — | D6, D7, T3, T4, F3, E1, X12 | — | sırası gelince; hiçbiri bir kusur değil |
 
 ### Beklenen kararlar (senden)
 
 Hiçbiri işi durdurmuyor; her birinin varsayılanı bugünkü davranış.
 
-1. **`main`'i ileri sarmak.** `main` `6d29ad1`'de. Gecelik koşu orada 11
-   Aralık'tan beri kırmızı, çünkü o gün Go'nun standart kütüphanesinde
-   açıklar yayımlandı; düzeltmesi ve bu turun tamamı bu dalda.
-   **Öneri: evet.** Panelden güncelleyenler için sıra şu: yeni etiket
-   atılana kadar hiçbir müşteri bunları almaz.
+1. ✅ **`main`'i ileri sarmak: yapıldı (2026-12-24).** `main` `4419a35`'te;
+   sonraki her ileri sarma yine senin onayınla. Yeni etiket atılana kadar
+   hiçbir müşteri bunları almaz.
 2. **Z3'ün varsayılanı.** Okuma yolunda sıra doluyken ne olsun: beklet,
    sonra reddet (`throttle`, **öneri**) ya da bugünkü gibi hepsini al
    (`fail_open`).
@@ -168,11 +164,9 @@ Hiçbiri işi durdurmuyor; her birinin varsayılanı bugünkü davranış.
    kilitleniyordu. Yapılandırma dosyasına `[dev_access]
    approve_from_shell` eklendi, **varsayılanı kapalı**: açılırsa onay
    sunucudaki kabuktan verilebiliyor ve denetim kaydına yazılıyor.
-8. **İki faktör anahtarı şifrelensin mi (X16).** Bugün veritabanında açık.
-   `secret_key` ile şifrelenirse çalınan yedek onu açamaz. **Bedeli:**
-   sırlar yedeği olmadan geri yüklenen kurulumda herkesin ikinci faktörü
-   düşer, yeniden kurulması gerekir. **Öneri: evet**; bu durum için artık
-   sunucudan kurtarma var (X15).
+8. ✅ **İki faktör anahtarı şifrelensin mi (X16): karar verildi
+   (2026-12-25), evet.** Yapıldı. Bedeli: `secret_key`'i kaybeden kurulumda
+   iki faktörü açık olanlar kurtarma koduyla girip yeniden kuruyor.
 
 ### Açık riskler
 
@@ -629,17 +623,6 @@ gövdede yapıyor; her dal ancak bütün sunucuyla sınanabiliyor. Ayar kayıt
 defteri (`internal/settings`) ve `internal/panel/web/health.go` da birer
 dosyada birkaç iş taşıyor. Davranış değişmeden, önce testler sonra bölme.
 
-#### X16 — İki faktör anahtarı veritabanında açık duruyor *(açıldı 2026-12-24)*
-`PRENSIPLER.md` yazılırken çıktı: `panel_users.totp_secret` açık metin.
-Parola özetli olduğu için tek başına giriş vermiyor, ama veri yedeğini ele
-geçiren kişinin önünden ikinci kapıyı kaldırıyor. Yedek dosyasının izni
-0600 ve kılavuz bunu söylüyor; iş olarak hiç yazılmamıştı.
-
-Yol: `internal/sealed` ile şifrelemek (posta parolası gibi), var olanları
-ilk açılışta çevirmek, `secret_key` yoksa bugünkü gibi bırakıp Sağlık'ta
-söylemek, anahtar değişmişse kişiye "ikinci faktörünüz okunamıyor" deyip
-kurtarma koduna yönlendirmek. Bedeli olduğu için karar 8.
-
 #### X12 — Kullanılmayan son parçalar
 `retention.DryRun` ve onun `ca_count_site_rows` işlevi hiçbir yerden
 çağrılmıyor; şema parmak izinin DDL ayrıştırıcısı yalnız testlerin
@@ -884,6 +867,7 @@ ağacı), AI.2 (paket bölme), AI.3 (güvenlik denetimi).
 #### X10 — Parola değişince öbür cihazların oturumu kapanıyor ✅
 #### X14 — Bir sitenin kısa saklama süresi öbürünün kayıtlarını silmiyor ✅
 #### X15 — Kilitlenen tek sahip sunucudan geri alınıyor ✅
+#### X16 — Veritabanının bir kopyası kimseyi içeri almıyor ✅
 
 ### MOD grubu — Kodda modülerlik → [docs/gecmis/plan-MOD.md](docs/gecmis/plan-MOD.md)
 

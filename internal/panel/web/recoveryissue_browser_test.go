@@ -45,7 +45,7 @@ func TestTheOperatorsCodeWorksInABrowser(t *testing.T) {
 		}
 	}
 	recoveryFor(t, store, member)
-	enrolTOTP(t, store, member)
+	enrolTOTP(t, srv, member)
 	running := httptest.NewServer(srv.Handler())
 	t.Cleanup(running.Close)
 	server := running.URL

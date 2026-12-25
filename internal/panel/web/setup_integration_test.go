@@ -226,13 +226,17 @@ func setupTestServerAt(t *testing.T, dsn string) (*Server, *panel.Store) {
 	clearAttempts()
 	t.Cleanup(clearAttempts)
 
+	// A key, as every deployment install.sh set up has one: the suite runs
+	// the way production does, with second-factor secrets sealed.
+	key := testSecretKey(t)
 	return &Server{
+		SecretKey:  key,
 		Renderer:   renderer,
 		Logger:     quiet,
 		Zone:       time.UTC,
 		Language:   "tr",
 		Store:      store,
-		Sessions:   panel.NewSessions(store, time.Hour, false),
+		Sessions:   panel.NewSessions(store, time.Hour, false, key),
 		Gate:       gate,
 		ConfigPath: "/etc/crucible-analytic/panel.toml",
 		Preflight:  preflight.New(store.Pool()),

@@ -53,6 +53,10 @@ var exportRules = map[string]ExportRule{
 	// masked again on the way out like any address.
 	"network": ExportAddress,
 
+	// Which panel account an operator has to look at. It names a person,
+	// so it stays in the server's own log.
+	"user_id": ExportNever,
+
 	// Everything else the tree writes: errors, counts, identifiers of
 	// requests, backups and settings, versions, sizes, timings, and the
 	// server's own reasons. Addresses and email addresses inside them are

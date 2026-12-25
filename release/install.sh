@@ -1176,15 +1176,23 @@ if [ "${DRY_RUN}" -eq 0 ]; then
   # lives in one file, so there is nothing to match. What it needs
   # instead is never to change.
   #
-  # It encrypts the stored SMTP password. Rotating it on a re-run would
-  # not break the panel and would not lose analytics - it would make the
-  # saved mail password stop opening, so invitations quietly stop being
-  # delivered while the panel reports itself healthy. Written only when
-  # absent, for that reason and no other.
+  # It encrypts the stored SMTP password and every account's
+  # authenticator secret. Rotating it on a re-run would lose no analytics
+  # and would shut out everybody who signs in with a code, and invitations
+  # would quietly stop being delivered. Written only when absent, for that
+  # reason and no other.
+  #
+  # Read and written above the file's first table header and nowhere
+  # else: below it, the line belongs to that table and the panel never
+  # sees a key. Until 2026-12-25 a file without the commented-out line got it
+  # appended at the end - inside [service_urls], where the panel took it
+  # for a service's address and refused to start.
+  panel_top_level() {
+    sed '/^[[:space:]]*\[/,$d' "${CONF_DIR}/panel.toml"
+  }
   read_secret_key() {
-    f="${CONF_DIR}/panel.toml"
-    [ -f "${f}" ] || return 0
-    sed -nE 's|^[[:space:]]*secret_key[[:space:]]*=[[:space:]]*"(.+)"|\1|p' "${f}" | head -n1
+    [ -f "${CONF_DIR}/panel.toml" ] || return 0
+    panel_top_level | sed -nE 's|^[[:space:]]*secret_key[[:space:]]*=[[:space:]]*"(.+)"|\1|p' | head -n1
   }
 
   if [ -f "${CONF_DIR}/panel.toml" ]; then
@@ -1199,8 +1207,10 @@ if [ "${DRY_RUN}" -eq 0 ]; then
       if [ "${#SECRET_KEY}" -ne 64 ]; then
         die "generated a ${#SECRET_KEY}-character secret_key, expected 64"
       fi
-      if grep -qE '^[[:space:]]*#[[:space:]]*secret_key[[:space:]]*=' "${CONF_DIR}/panel.toml"; then
+      if panel_top_level | grep -E '^[[:space:]]*#[[:space:]]*secret_key[[:space:]]*=' >/dev/null; then
         sed -i -E "0,/^[[:space:]]*#[[:space:]]*secret_key[[:space:]]*=.*/s||secret_key = \"${SECRET_KEY}\"|" "${CONF_DIR}/panel.toml"
+      elif grep -qE '^[[:space:]]*\[' "${CONF_DIR}/panel.toml"; then
+        sed -i -E "0,/^[[:space:]]*\[/s||secret_key = \"${SECRET_KEY}\"\n\n&|" "${CONF_DIR}/panel.toml"
       else
         printf '\nsecret_key = "%s"\n' "${SECRET_KEY}" >> "${CONF_DIR}/panel.toml"
       fi

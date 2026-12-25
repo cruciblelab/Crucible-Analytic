@@ -25,9 +25,10 @@
 -- password (F1e), and neither one alone lets its holder re-identify
 -- anybody.
 --
--- The panel tables are not the safe half either: panel_users.totp_secret
--- is plain text, and the recovery codes sit beside it. So a data backup
--- is credential-bearing too, and the file protections below are not
+-- The panel tables are not the safe half either: they carry the password
+-- hashes and the digests of the recovery codes, and on a deployment with no
+-- secret_key panel_users.totp_secret is plain text. So a data backup is
+-- credential-bearing too, and the file protections below are not
 -- decoration.
 
 

@@ -52,6 +52,8 @@ func TestEveryPreflightConfigFieldIsFilledSomewhere(t *testing.T) {
 			"in one place rather than in a config file nobody would tune",
 		"DeveloperGate": "filled by internal/panel/web.Server.preflightConfig from the " +
 			"gate the server already holds; the config file carries the hash, not the gate",
+		"SecondFactors": "filled by internal/panel/web.Server.preflightConfig, which holds " +
+			"both the accounts and the key that opens their secrets",
 		"SkipServices": "the wizard asks the services, which is false; the Health page sets it, " +
 			"because its heartbeats answer the same question",
 	}

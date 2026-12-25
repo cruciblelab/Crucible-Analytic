@@ -133,7 +133,7 @@ func TestChangingTheCredentialsEndsEveryOtherSession(t *testing.T) {
 		}
 		there = newClient(t, server.URL)
 		signIn(t, there, server.URL, user.Email, testAccountPassword).Body.Close()
-		next, err := totp.GenerateCode(fresh.TOTPSecret, time.Now().Add(30*time.Second))
+		next, err := totp.GenerateCode(secretOf(t, srv, fresh), time.Now().Add(30*time.Second))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -171,7 +171,7 @@ func TestChangingTheCredentialsEndsEveryOtherSession(t *testing.T) {
 func TestAHalfFinishedSignInDoesNotOutliveThePassword(t *testing.T) {
 	srv, store := setupTestServer(t)
 	user := makeUser(t, store, "oturum-yarim", false)
-	secret := enrolTOTP(t, store, user)
+	secret := enrolTOTP(t, srv, user)
 	server := httptest.NewServer(srv.Handler())
 	defer server.Close()
 	ctx := context.Background()
