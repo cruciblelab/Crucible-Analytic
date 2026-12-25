@@ -5,6 +5,7 @@ package web
 import (
 	"context"
 	"fmt"
+	"html"
 	"io"
 	"log/slog"
 	"net"
@@ -296,6 +297,7 @@ func TestSetupFlow(t *testing.T) {
 	srv, store := setupTestServer(t)
 	ctx := context.Background()
 
+	srv.PreflightConfig.BinDir = "/srv/ca/bin"
 	server := httptest.NewServer(srv.Handler())
 	defer server.Close()
 	client := newClient(t, server.URL)
@@ -333,8 +335,14 @@ func TestSetupFlow(t *testing.T) {
 	if !strings.Contains(body, "henüz hiç hesap yok") {
 		t.Errorf("a deployment with no accounts did not say so on its front page:\n%s", body)
 	}
-	if !strings.Contains(body, "-dev-link") {
-		t.Error("the front page does not name the command that produces a link")
+	// The whole command, with this deployment's own directory and the
+	// address the reader is at. It was "panel -config ... -dev-link": the
+	// package puts nothing on the PATH, so pasting it said "command not
+	// found", and with the binary found by hand the link it printed was
+	// on 127.0.0.1, which the reader's browser cannot open.
+	want := "/srv/ca/bin/panel -config /etc/crucible-analytic/panel.toml -dev-link -base-url " + server.URL
+	if !strings.Contains(html.UnescapeString(body), want+"</code>") {
+		t.Errorf("the front page does not print the command that works here, %q:\n%s", want, body)
 	}
 
 	// ---- a link minted on the server, exactly as -dev-link does ----

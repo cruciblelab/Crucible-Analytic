@@ -367,10 +367,18 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET "+prefix+"/privacy.html", s.handlePrivacyPage)
 
 	// Unauthenticated and dataless, exactly as in the read API.
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+	health := func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		fmt.Fprintln(w, `{"status":"ok"}`)
-	})
+	}
+	mux.HandleFunc("GET /healthz", health)
+	// And under the prefix, where the public can reach it, because that is
+	// the address worth asking: an answer there says the proxy rule that
+	// carries the snippet works, not only that this process is up. It is
+	// what KURULUM.md §9.3 puts in the panel's [service_urls].
+	if prefix != "" {
+		mux.HandleFunc("GET "+prefix+"/healthz", health)
+	}
 
 	return mux
 }

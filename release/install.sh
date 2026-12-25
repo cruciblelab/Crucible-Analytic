@@ -301,10 +301,18 @@ apply_file() {
     status=0
     # verbose, because the code is what tells a busy table from a broken
     # file; the message itself is in the server's language.
-    out="$(psql_db --single-transaction -v VERBOSITY=verbose \
+    #
+    # On stdin, here and everywhere below, because psql runs as postgres
+    # and the shell does not: a package unpacked in /root or in a home
+    # directory (0700 and 0750 on Ubuntu) is one postgres cannot open, and
+    # that is where people unpack it. The names of what it created and the
+    # notices about what it did not need to drop stay out of the way of a
+    # message that matters.
+    out="$(psql_db --single-transaction -v VERBOSITY=verbose -o /dev/null \
              -c "SET lock_timeout = '250ms'" \
+             -c "SET client_min_messages = warning" \
              -c "DO \$\$ BEGIN PERFORM pg_advisory_xact_lock(126870790434145); END \$\$" \
-             -f "${file}" 2>&1)" || status=$?
+             -f - 2>&1 <"${file}")" || status=$?
     if [ "${status}" -ne 0 ] && [[ "${out}" == *" 55P03: "* ]]; then
       if [ "${SECONDS}" -ge "${until}" ]; then
         die "${name}: a table stayed busy for ten minutes, so the schema is not complete. Nothing was replaced and the services keep running. SELECT pid, xact_start, query FROM pg_stat_activity ORDER BY xact_start names what holds it; run this again when it is gone"
@@ -317,7 +325,7 @@ apply_file() {
       continue
     fi
     if [ -n "${out}" ]; then
-      sed -E '/^LOCATION: /d; s/^(psql:.*:[0-9]+: [^:]+:  )[0-9A-Z]{5}: /\1/' <<<"${out}"
+      sed -E "/^LOCATION: /d; s|^psql:<stdin>:([0-9]+: [^:]+:  )[0-9A-Z]{5}: |${name}:\1|" <<<"${out}"
     fi
     [ "${status}" -eq 0 ] || die "${name} could not be applied; what PostgreSQL said is above"
     return 0
@@ -596,214 +604,19 @@ ROLE_CREDENTIAL=(
   "schema_admin     upgrader.toml      schema_admin_dsn"
 )
 
-# ---------------------------------------------------------------- roles
+# --------------------------------------------------- configuration files
 
-say "five roles"
+# Before the roles, and that is the order that survives being stopped.
 #
-# Each role checked and created on its own, not "if none exist, create
-# all five".
+# The files used to be written last. A run that ended anywhere between -
+# a schema that could not be applied, a closed terminal - had made five
+# roles with five passwords nobody else knew. The next run found the
+# roles, kept their passwords, wrote five new files with the example's
+# password in them and said "done". Not one service could sign in.
 #
-# PostgreSQL roles are cluster-wide rather than per-database, so a
-# machine that already runs something with a role called `collector` -
-# or a previous install that got half way - has some of these and not
-# others. The all-or-nothing version skipped creating the missing three
-# because one existed, and the grants then failed on a role that was
-# never made. Found by running it against exactly that: a development
-# cluster where `collector` was already there.
-#
-# Existing roles keep their passwords. Rotating them here would break a
-# running installation's configuration files, which this script does not
-# read and must not invalidate.
-declare -A ROLE_PW=()
-
-# password_on_file prints the password a role's configuration file already
-# carries, for a role that is about to be created.
-#
-# A new cluster under an old configuration is a machine being rebuilt from
-# its backups: the files are back and the roles are not. Drawing five new
-# passwords there left five files that could not connect, and five edits by
-# hand between somebody and their recovered site.
-#
-# Not the example's own placeholder, which is a password everybody knows,
-# and nothing a URL would have to escape: what the file means by %40 is not
-# what CREATE ROLE would be given.
-password_on_file() {
-  local entry role file key example pw shipped
-  for entry in "${ROLE_CREDENTIAL[@]}"; do
-    read -r role file key <<<"${entry}"
-    [ "${role}" = "$1" ] || continue
-    pw="$(password_in "${CONF_DIR}/${file}" "${role}" "${key}")"
-    case "${pw}" in ''|*[!A-Za-z0-9._~-]*) return 0 ;; esac
-    example="${file%.toml}.example.toml"
-    [ "${file}" != "collector.toml" ] || example="config.example.toml"
-    for shipped in "${ROOT}/${example}" "${HERE}/../ornek-yapilandirma/${example}"; do
-      [ "${pw}" != "$(password_in "${shipped}" "${role}" "${key}")" ] || return 0
-    done
-    printf '%s' "${pw}"
-  done
-}
-password_in() {
-  [ -f "$1" ] || return 0
-  sed -nE "s|^[[:space:]]*$3[[:space:]]*=[[:space:]]*\"postgres(ql)?://$2:([^@\"]*)@.*|\2|p" "$1" | head -n1
-}
-
-if [ "${DRY_RUN}" -eq 0 ]; then
-  for role in collector beacon_writer analytics_reader panel_user schema_admin; do
-    if [ -n "$(psql_db -tAc "SELECT 1 FROM pg_roles WHERE rolname = '${role}'")" ]; then
-      say "   ${role} already exists, keeping its password"
-      continue
-    fi
-    pw="$(password_on_file "${role}")"
-    if [ -n "${pw}" ]; then
-      say "   ${role} created with the password its configuration file carries"
-    else
-      pw="$(newsecret)"
-      ROLE_PW["${role}"]="${pw}"
-    fi
-    # Quoted through psql's own :'name' substitution rather than pasted
-    # into the statement, so a generated password can never be read as
-    # SQL. The alphabet above already excludes quotes; this is the belt
-    # that does not depend on that staying true.
-    #
-    # Fed on stdin rather than with -c: psql does not interpolate
-    # variables into a -c string, it sends it literally, and the server
-    # answered `syntax error at or near ":"`. The substitution only
-    # happens for -f and for standard input.
-    psql_db -v "pw=${pw}" <<SQL
-CREATE ROLE ${role} LOGIN PASSWORD :'pw';
-SQL
-  done
-
-  # Connect and schema usage for all five, whether they were made now or
-  # were already here: an existing role from somewhere else has no reason
-  # to already hold these.
-  psql_db -c "GRANT CONNECT ON DATABASE ${DB_NAME}
-      TO collector, beacon_writer, analytics_reader, panel_user, schema_admin"
-  psql_db -c "GRANT USAGE ON SCHEMA public
-      TO collector, beacon_writer, analytics_reader, panel_user, schema_admin"
-
-  # CREATE on the schema, to schema_admin alone.
-  #
-  # It is the one role that may add a table, which is what an upgrade
-  # does. The other four are deliberately unable to: a service that can
-  # create objects can create one the next migration then collides with.
-  psql_db -c "GRANT CREATE ON SCHEMA public TO schema_admin"
-fi
-
-# --------------------------------------------------------------- schemas
-
-say "schemas"
-if [ "${DRY_RUN}" -eq 0 ]; then
-  # From the package when there is one, from the source tree otherwise, so
-  # this script works in both places without a second copy of the list.
-  if [ -d "${HERE}/../schema" ]; then
-    for f in "${HERE}"/../schema/*.sql; do apply_file "$f"; done
-  else
-    for f in internal/panel/schema.sql internal/storage/schema.sql \
-             internal/beacon/schema.sql internal/asnlookup/schema.sql \
-             internal/heartbeat/schema.sql internal/retention/schema.sql \
-             internal/logsink/schema.sql internal/upgrade/schema.sql \
-             internal/rangerefresh/schema.sql internal/relupdate/schema.sql \
-             internal/backup/schema.sql \
-             internal/schemaver/schema.sql; do
-      apply_file "${ROOT}/${f}"
-    done
-  fi
-fi
-
-# -------------------------------------------------- the schema version
-
-# Recorded after the schemas and before anything else, because what the
-# row asserts is "every file above was applied to this database".
-#
-# The values come from a binary, not from the SQL. The fingerprint is a
-# hash *of* the schema files, so a literal inside one of them would
-# change the hash it is supposed to state and no value would ever be
-# correct. The Go constant sits outside what is hashed.
-say "recording the schema version"
-if [ "${DRY_RUN}" -eq 0 ]; then
-  if [ -x "${HERE}/../bin/panel" ]; then
-    schema_stamp="$("${HERE}/../bin/panel" -schema-version)"
-  else
-    schema_stamp="$(cd "${ROOT}" && go run ./cmd/panel -schema-version)"
-  fi
-  read -r SCHEMA_VER SCHEMA_FP <<<"${schema_stamp}"
-
-  # Both halves checked before either is written.
-  #
-  # This project has been bitten once by a hash of nothing: a check whose
-  # green state meant "we wrote nothing" rather than "we wrote the right
-  # thing". An empty fingerprint here would do the same - the row would
-  # exist, the health page would draw it, and it would describe no schema
-  # at all.
-  case "${SCHEMA_VER}" in
-    ''|*[!0-9]*)
-      die "schema version: panel -schema-version gave '${SCHEMA_VER:-}', which is not a number" ;;
-  esac
-  if [ "${#SCHEMA_FP}" -ne 64 ]; then
-    die "schema fingerprint: got ${#SCHEMA_FP} characters, want 64 (a hex SHA-256)"
-  fi
-
-  psql_db -v ver="${SCHEMA_VER}" -v fp="${SCHEMA_FP}" <<'SQL'
-INSERT INTO schema_version (id, version, fingerprint, applied_by)
-VALUES (1, :ver, :'fp', 'install.sh')
-ON CONFLICT (id) DO UPDATE SET
-    version     = EXCLUDED.version,
-    fingerprint = EXCLUDED.fingerprint,
-    applied_at  = now(),
-    applied_by  = EXCLUDED.applied_by;
-SQL
-  say "  schema ${SCHEMA_VER} (${SCHEMA_FP:0:12}...)"
-fi
-
-# ------------------------------------------------------------ privileges
-
-say "privileges"
-if [ "${DRY_RUN}" -eq 0 ]; then
-  apply_file "${HERE}/sql/grants.sql"
-fi
-
-# The privileges nobody granted.
-#
-# grants.sql says what each role may do. harden.sql closes what
-# PostgreSQL and TimescaleDB switched on without being asked - telemetry,
-# CONNECT for every role on the cluster, and the ability for any role at
-# all to schedule a background job that outlives the process which made
-# it. None of those shows up as a missing GRANT, so none of them is
-# visible in a privilege listing that reads perfectly.
-#
-# Applied on every run: each statement is idempotent, and an upgrade that
-# reinstalls the extension puts the defaults back.
-say "closing the defaults nobody chose"
-if [ "${DRY_RUN}" -eq 0 ]; then
-  [ -f "${HERE}/sql/harden.sql" ] || die "release/sql/harden.sql is missing; run this from the package"
-  psql_db -v dbname="${DB_NAME}" -f "${HERE}/sql/harden.sql"
-fi
-
-# The half that matters. A grant block that ran without error proves the
-# statements were accepted; it says nothing about what was *not* granted,
-# and "the panel cannot read analytics" is the property the design rests
-# on. Asked of the database, and a single f stops the install.
-say "verifying the privilege matrix"
-if [ "${DRY_RUN}" -eq 0 ]; then
-  failed="$(psql_db -tAF'|' -f "${HERE}/sql/verify.sql" | awk -F'|' '$2 != "t" {print $1}')"
-  if [ -n "${failed}" ]; then
-    printf 'install: the privilege matrix is wrong:\n' >&2
-    # One line per assertion. `printf '%s\n' ${failed}` unquoted splits on
-    # every space, so the first failure printed as six lines of one word
-    # each - which is how a clear message becomes an unreadable one at
-    # exactly the moment somebody needs to read it.
-    while IFS= read -r line; do
-      printf '   - %s\n' "${line}" >&2
-    done <<< "${failed}"
-    die "refusing to finish an installation whose role separation is not what it claims"
-  fi
-  say "   every assertion holds, including the negative ones"
-fi
-
-# ---------------------------------------------------------------- secrets
-
-say "configuration and the shared key"
+# Now a role's password is in its file before the role exists, so
+# whatever stops this script, running it again finishes the job.
+say "configuration files"
 if [ "${DRY_RUN}" -eq 0 ]; then
   mkdir -p "${CONF_DIR}"
   chmod 750 "${CONF_DIR}"
@@ -870,7 +683,11 @@ if [ "${DRY_RUN}" -eq 0 ]; then
   # the nightly actually tripped over, running as a user who could not
   # create it either.
   if [ "${DRY_RUN}" -eq 0 ]; then
-    mkdir -p "${LOG_DIR}" "${STATE_DIR}"
+    # Shut to everybody else when it is made here: a log line carries an
+    # address and a browser. One that was already there keeps the mode its
+    # owner gave it.
+    [ -d "${LOG_DIR}" ] || mkdir -p -m 0700 "${LOG_DIR}"
+    mkdir -p "${STATE_DIR}"
   fi
 
   # Only in a file this run created, here and in the two rewrites below.
@@ -965,50 +782,6 @@ if [ "${DRY_RUN}" -eq 0 ]; then
     say "   resource profile: ${PROFILE} (asn_lookup written into both files)"
   fi
 
-  # ---- the four database passwords ----
-  #
-  # The script generated these a hundred lines ago and used to print
-  # them with "put them in the matching configuration files", leaving
-  # four passwords to be retyped into four files by hand - in a script
-  # that goes to considerable trouble, immediately below, to stop
-  # exactly that happening with one key.
-  #
-  # It is not merely tedious. An unattended install - a container image
-  # built per customer, which is how this product is meant to be
-  # deployed - has nobody to read the screen, so it produced four
-  # configuration files that could not connect and four services that
-  # would not start. Found by installing the package and trying to run
-  # it.
-  #
-  # Written only into a file this run created, and only for a role this
-  # run created. Both halves matter. A role that already existed keeps
-  # its password, which this script does not know, so there is nothing
-  # to write; and a configuration file that was already here may hold a
-  # working password that this script must not overwrite.
-  #
-  # Only the password and the database name are replaced. The host is
-  # left as the example wrote it, because an operator pointing at a
-  # database on another machine edits that line and nothing here should
-  # undo it.
-  write_role_password() {
-    role="$1"; file="$2"; key="$3"
-    [ -n "${ROLE_PW[${role}]:-}" ] || return 0
-    [ -n "${FRESH_CONF[${file}]:-}" ] || return 0
-    f="${CONF_DIR}/${file}"
-    [ -f "${f}" ] || return 0
-
-    # newsecret produces hex, so the password cannot carry a character
-    # sed would read as syntax. That is a property of the generator
-    # rather than of this line, which is why it is said here: a generator
-    # that grew a wider alphabet would break this quietly.
-    sed -i -E "s|^([[:space:]]*${key}[[:space:]]*=[[:space:]]*\"postgres://${role}:)[^@]*(@[^/\"]*/)[^\"]*(\")|\1${ROLE_PW[${role}]}\2${DB_NAME}\3|" "${f}"
-    say "   wrote ${role}'s password into ${file}"
-  }
-  for entry in "${ROLE_CREDENTIAL[@]}"; do
-    set -- ${entry}
-    write_role_password "$1" "$2" "$3"
-  done
-
   # The database name, which is not a secret and must match --db whatever
   # happened with the passwords.
   #
@@ -1038,7 +811,270 @@ if [ "${DRY_RUN}" -eq 0 ]; then
     set -- ${entry}
     point_at_database "$2" "$3"
   done
+fi
 
+# ---------------------------------------------------------------- roles
+
+say "five roles"
+#
+# Each role checked and created on its own, not "if none exist, create
+# all five".
+#
+# PostgreSQL roles are cluster-wide rather than per-database, so a
+# machine that already runs something with a role called `collector` -
+# or a previous install that got half way - has some of these and not
+# others. The all-or-nothing version skipped creating the missing three
+# because one existed, and the grants then failed on a role that was
+# never made. Found by running it against exactly that: a development
+# cluster where `collector` was already there.
+#
+# Existing roles keep their passwords. Rotating them here would break a
+# running installation's configuration files, which this script does not
+# read and must not invalidate.
+#
+# ROLE_PW is the password of each role this run generated one for;
+# WROTE_PW marks the ones that went into their file; UNKNOWN_PW lists the
+# roles that were here before and whose file still has the example's.
+declare -A ROLE_PW=() WROTE_PW=()
+declare -a UNKNOWN_PW=()
+
+# password_on_file prints the password a role's configuration file already
+# carries, for a role that is about to be created.
+#
+# A new cluster under an old configuration is a machine being rebuilt from
+# its backups: the files are back and the roles are not. Drawing five new
+# passwords there left five files that could not connect, and five edits by
+# hand between somebody and their recovered site.
+#
+# Not the example's own placeholder, which is a password everybody knows,
+# and nothing a URL would have to escape: what the file means by %40 is not
+# what CREATE ROLE would be given.
+password_on_file() {
+  local entry role file key pw
+  for entry in "${ROLE_CREDENTIAL[@]}"; do
+    read -r role file key <<<"${entry}"
+    [ "${role}" = "$1" ] || continue
+    pw="$(password_in "${CONF_DIR}/${file}" "${role}" "${key}")"
+    case "${pw}" in ''|*[!A-Za-z0-9._~-]*) return 0 ;; esac
+    ! carries_the_example "${role}" "${file}" "${key}" || return 0
+    printf '%s' "${pw}"
+  done
+}
+# carries_the_example: is the password in this role's file still the one
+# the example shipped with? Nobody's, then, and free to be replaced.
+carries_the_example() {
+  local role="$1" file="$2" key="$3" pw example shipped
+  pw="$(password_in "${CONF_DIR}/${file}" "${role}" "${key}")"
+  [ -n "${pw}" ] || return 1
+  example="${file%.toml}.example.toml"
+  [ "${file}" != "collector.toml" ] || example="config.example.toml"
+  for shipped in "${ROOT}/${example}" "${HERE}/../ornek-yapilandirma/${example}"; do
+    [ "${pw}" != "$(password_in "${shipped}" "${role}" "${key}")" ] || return 0
+  done
+  return 1
+}
+password_in() {
+  [ -f "$1" ] || return 0
+  sed -nE "s|^[[:space:]]*$3[[:space:]]*=[[:space:]]*\"postgres(ql)?://$2:([^@\"]*)@.*|\2|p" "$1" | head -n1
+}
+
+# write_role_password puts the password generated for a role into that
+# role's configuration file, before the role is created with it.
+#
+# An unattended install - a container image built per customer - has
+# nobody to read a password off a screen and retype it, and it used to
+# end with files that could not connect and services that would not start.
+#
+# Only over the example's password. Any other one in the file may be
+# working somewhere, and this script does not overwrite what it did not
+# write; that role's password is printed at the end instead.
+#
+# Only the password and the database name are replaced. The host is left
+# as the file has it, because an operator pointing at a database on
+# another machine edits that line and nothing here should undo it.
+write_role_password() {
+  local entry role file key f
+  for entry in "${ROLE_CREDENTIAL[@]}"; do
+    read -r role file key <<<"${entry}"
+    [ "${role}" = "$1" ] || continue
+    f="${CONF_DIR}/${file}"
+    carries_the_example "${role}" "${file}" "${key}" || return 0
+    # newsecret produces hex, so the password cannot carry a character
+    # sed would read as syntax. That is a property of the generator
+    # rather than of this line, which is why it is said here: a generator
+    # that grew a wider alphabet would break this quietly.
+    sed -i -E "s|^([[:space:]]*${key}[[:space:]]*=[[:space:]]*\"postgres://${role}:)[^@]*(@[^/\"]*/)[^\"?]*|\1${ROLE_PW[${role}]}\2${DB_NAME}|" "${f}"
+    [ "$(password_in "${f}" "${role}" "${key}")" = "${ROLE_PW[${role}]}" ] \
+      || die "${file}'s ${key} does not carry the password this install generated for ${role}"
+    WROTE_PW["${role}"]=1
+    say "   wrote ${role}'s password into ${file}"
+  done
+}
+
+if [ "${DRY_RUN}" -eq 0 ]; then
+  for role in collector beacon_writer analytics_reader panel_user schema_admin; do
+    if [ -n "$(psql_db -tAc "SELECT 1 FROM pg_roles WHERE rolname = '${role}'")" ]; then
+      say "   ${role} already exists, keeping its password"
+      for entry in "${ROLE_CREDENTIAL[@]}"; do
+        read -r owner file key <<<"${entry}"
+        [ "${owner}" = "${role}" ] || continue
+        ! carries_the_example "${role}" "${file}" "${key}" || UNKNOWN_PW+=("${role} ${file}")
+      done
+      continue
+    fi
+    pw="$(password_on_file "${role}")"
+    if [ -n "${pw}" ]; then
+      say "   ${role} created with the password its configuration file carries"
+    else
+      pw="$(newsecret)"
+      ROLE_PW["${role}"]="${pw}"
+      write_role_password "${role}"
+    fi
+    # Quoted through psql's own :'name' substitution rather than pasted
+    # into the statement, so a generated password can never be read as
+    # SQL. The alphabet above already excludes quotes; this is the belt
+    # that does not depend on that staying true.
+    #
+    # Fed on stdin rather than with -c: psql does not interpolate
+    # variables into a -c string, it sends it literally, and the server
+    # answered `syntax error at or near ":"`. The substitution only
+    # happens for -f and for standard input.
+    psql_db -v "pw=${pw}" <<SQL
+CREATE ROLE ${role} LOGIN PASSWORD :'pw';
+SQL
+  done
+
+  # Connect and schema usage for all five, whether they were made now or
+  # were already here: an existing role from somewhere else has no reason
+  # to already hold these.
+  psql_db -c "GRANT CONNECT ON DATABASE ${DB_NAME}
+      TO collector, beacon_writer, analytics_reader, panel_user, schema_admin"
+  psql_db -c "GRANT USAGE ON SCHEMA public
+      TO collector, beacon_writer, analytics_reader, panel_user, schema_admin"
+
+  # CREATE on the schema, to schema_admin alone.
+  #
+  # It is the one role that may add a table, which is what an upgrade
+  # does. The other four are deliberately unable to: a service that can
+  # create objects can create one the next migration then collides with.
+  psql_db -c "GRANT CREATE ON SCHEMA public TO schema_admin"
+fi
+
+# --------------------------------------------------------------- schemas
+
+say "schemas"
+if [ "${DRY_RUN}" -eq 0 ]; then
+  # From the package when there is one, from the source tree otherwise, so
+  # this script works in both places without a second copy of the list.
+  if [ -d "${ROOT}/schema" ]; then
+    for f in "${ROOT}"/schema/*.sql; do apply_file "$f"; done
+  else
+    for f in internal/panel/schema.sql internal/storage/schema.sql \
+             internal/beacon/schema.sql internal/asnlookup/schema.sql \
+             internal/heartbeat/schema.sql internal/retention/schema.sql \
+             internal/logsink/schema.sql internal/upgrade/schema.sql \
+             internal/rangerefresh/schema.sql internal/relupdate/schema.sql \
+             internal/backup/schema.sql \
+             internal/schemaver/schema.sql; do
+      apply_file "${ROOT}/${f}"
+    done
+  fi
+fi
+
+# -------------------------------------------------- the schema version
+
+# Recorded after the schemas and before anything else, because what the
+# row asserts is "every file above was applied to this database".
+#
+# The values come from a binary, not from the SQL. The fingerprint is a
+# hash *of* the schema files, so a literal inside one of them would
+# change the hash it is supposed to state and no value would ever be
+# correct. The Go constant sits outside what is hashed.
+say "recording the schema version"
+if [ "${DRY_RUN}" -eq 0 ]; then
+  if [ -x "${HERE}/../bin/panel" ]; then
+    schema_stamp="$("${HERE}/../bin/panel" -schema-version)"
+  else
+    schema_stamp="$(cd "${ROOT}" && go run ./cmd/panel -schema-version)"
+  fi
+  read -r SCHEMA_VER SCHEMA_FP <<<"${schema_stamp}"
+
+  # Both halves checked before either is written.
+  #
+  # This project has been bitten once by a hash of nothing: a check whose
+  # green state meant "we wrote nothing" rather than "we wrote the right
+  # thing". An empty fingerprint here would do the same - the row would
+  # exist, the health page would draw it, and it would describe no schema
+  # at all.
+  case "${SCHEMA_VER}" in
+    ''|*[!0-9]*)
+      die "schema version: panel -schema-version gave '${SCHEMA_VER:-}', which is not a number" ;;
+  esac
+  if [ "${#SCHEMA_FP}" -ne 64 ]; then
+    die "schema fingerprint: got ${#SCHEMA_FP} characters, want 64 (a hex SHA-256)"
+  fi
+
+  psql_db -v ver="${SCHEMA_VER}" -v fp="${SCHEMA_FP}" <<'SQL'
+INSERT INTO schema_version (id, version, fingerprint, applied_by)
+VALUES (1, :ver, :'fp', 'install.sh')
+ON CONFLICT (id) DO UPDATE SET
+    version     = EXCLUDED.version,
+    fingerprint = EXCLUDED.fingerprint,
+    applied_at  = now(),
+    applied_by  = EXCLUDED.applied_by;
+SQL
+  say "  schema ${SCHEMA_VER} (${SCHEMA_FP:0:12}...)"
+fi
+
+# ------------------------------------------------------------ privileges
+
+say "privileges"
+if [ "${DRY_RUN}" -eq 0 ]; then
+  apply_file "${HERE}/sql/grants.sql"
+fi
+
+# The privileges nobody granted.
+#
+# grants.sql says what each role may do. harden.sql closes what
+# PostgreSQL and TimescaleDB switched on without being asked - telemetry,
+# CONNECT for every role on the cluster, and the ability for any role at
+# all to schedule a background job that outlives the process which made
+# it. None of those shows up as a missing GRANT, so none of them is
+# visible in a privilege listing that reads perfectly.
+#
+# Applied on every run: each statement is idempotent, and an upgrade that
+# reinstalls the extension puts the defaults back.
+say "closing the defaults nobody chose"
+if [ "${DRY_RUN}" -eq 0 ]; then
+  [ -f "${HERE}/sql/harden.sql" ] || die "release/sql/harden.sql is missing; run this from the package"
+  psql_db -v dbname="${DB_NAME}" -f - <"${HERE}/sql/harden.sql"
+fi
+
+# The half that matters. A grant block that ran without error proves the
+# statements were accepted; it says nothing about what was *not* granted,
+# and "the panel cannot read analytics" is the property the design rests
+# on. Asked of the database, and a single f stops the install.
+say "verifying the privilege matrix"
+if [ "${DRY_RUN}" -eq 0 ]; then
+  failed="$(psql_db -tAF'|' -f - <"${HERE}/sql/verify.sql" | awk -F'|' '$2 != "t" {print $1}')"
+  if [ -n "${failed}" ]; then
+    printf 'install: the privilege matrix is wrong:\n' >&2
+    # One line per assertion. `printf '%s\n' ${failed}` unquoted splits on
+    # every space, so the first failure printed as six lines of one word
+    # each - which is how a clear message becomes an unreadable one at
+    # exactly the moment somebody needs to read it.
+    while IFS= read -r line; do
+      printf '   - %s\n' "${line}" >&2
+    done <<< "${failed}"
+    die "refusing to finish an installation whose role separation is not what it claims"
+  fi
+  say "   every assertion holds, including the negative ones"
+fi
+
+# ---------------------------------------------------------------- secrets
+
+say "passwords and shared keys"
+if [ "${DRY_RUN}" -eq 0 ]; then
   # And the check that makes the writing worth anything: use what the
   # file now says, as the service will.
   #
@@ -1057,8 +1093,7 @@ if [ "${DRY_RUN}" -eq 0 ]; then
   # what catches a mangled host or a database name left at the example's.
   check_role_dsn() {
     role="$1"; file="$2"; key="$3"
-    [ -n "${ROLE_PW[${role}]:-}" ] || return 0
-    [ -n "${FRESH_CONF[${file}]:-}" ] || return 0
+    [ -n "${WROTE_PW[${role}]:-}" ] || return 0
     dsn="$(sed -nE "s|^[[:space:]]*${key}[[:space:]]*=[[:space:]]*\"(.+)\"|\1|p" "${CONF_DIR}/${file}" | head -n1)"
     [ -n "${dsn}" ] || die "${file} has no ${key} after writing one"
 
@@ -1884,7 +1919,7 @@ if [ "${DRY_RUN}" -eq 0 ] && [ "${#ROLE_PW[@]}" -gt 0 ]; then
     set -- ${entry}
     role="$1"; file="$2"
     [ -n "${ROLE_PW[${role}]:-}" ] || continue
-    [ -n "${FRESH_CONF[${file}]:-}" ] || NEEDS_HAND+=("${role} ${file}")
+    [ -n "${WROTE_PW[${role}]:-}" ] || NEEDS_HAND+=("${role} ${file}")
   done
 fi
 
@@ -1931,4 +1966,30 @@ password on a terminal is a password in a scrollback. Read one out of
 its file if you ever need it.
 
 SECRETS
+fi
+
+# A role that was here before this script, beside a file that has only
+# the example's password. Nothing above can fix that pair and until it is
+# fixed the service cannot sign in, so it is not left for the service to
+# discover.
+if [ "${#UNKNOWN_PW[@]}" -gt 0 ]; then
+  cat <<'UNKNOWN'
+
+**These services cannot sign in to the database yet.** Their roles were
+already on this server, so their passwords were kept, and the
+configuration file beside each still holds the example's:
+
+UNKNOWN
+  for entry in "${UNKNOWN_PW[@]}"; do
+    set -- ${entry}
+    printf '  %-20s %s\n' "$2" "$1"
+  done
+  cat <<'UNKNOWN'
+
+If another installation on this server uses these roles, copy each
+password from its configuration. If nothing does, set a new one with
+  sudo -u postgres psql -c '\password ROLE'
+and write the same one into the DSN in the file.
+
+UNKNOWN
 fi

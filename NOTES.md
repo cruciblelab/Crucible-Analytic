@@ -26341,3 +26341,42 @@ anahtarı `secret_key` ile şifreli, oturum jetonu özetli.
 
 Ders: "neyi şifreleyelim" diye değil "bunu çalan ne yapabilir" diye
 sorulur. Birincisi bir sütun bulur, ikincisi kapıyı.
+
+## Boş bir sunucuda baştan sona kurulum — X17 (2026-12-25)
+
+Sahip kurulumun videosunu istedi: *"detaylı en baştan kurulum simülasyonu"*,
+*"ekstra ssli her yerden"*. Video için gerçek bir Ubuntu 24.04 sanal
+makinesi kuruldu ve KURULUM.md bir yabancı gibi izlendi. Altı kusur çıktı.
+Var olan testler hiçbirini görmemişti; çoğunda nedeni aynı: testin ortamı
+gerçek sunucudan daha hoşgörülüydü.
+
+- **Dosyayı kabuk açıyor, psql değil.** `sudo -u postgres psql -f yol`
+  dosyayı `postgres` olarak açar; `/root` 0700, ev dizinleri 0750. Test
+  `SUPERUSER_DSN` ile, yani `sudo`'suz koşuyor. İzin gevşetmek ya da paketi
+  `/tmp`'ye kopyalamak reddedildi: root'un koşacağı dosyaların başkasının
+  yazabildiği bir yerde durması daha kötü. psql standart girdiden okuyor.
+- **Parola önce dosyaya, sonra role.** Eski sıra "rolü yarat, sonunda
+  dosyayı yaz" idi; arada duran bir kurulum beş rolü kimsenin bilmediği beş
+  parolayla bırakıyordu. Sıra değişince her durma noktası tekrar koşulabilir
+  oldu. Var olan rolün parolasını yenilemek reddedildi: aynı kümede ikinci
+  bir kurulum olabilir ve onu keserdi. O durumda betik söylüyor.
+- **`$http_host`, ve panel tarafında bir ayar değil.** Panele "genel
+  adresin" diye bir anahtar eklemek ikinci bir doğru olurdu. `$host` portu
+  düşürdüğü için jeton yanlış sunucuya gitti; koddaki "bozuk bir Host
+  çalışmayan bir bağlantı üretir" yorumu bu yüzden yanlıştı.
+- **Komuttaki adres Host başlığından geliyor ve root kabuğuna
+  yapıştırılıyor.** Bu yüzden yalnız bir ad, IPv4 ya da köşeli IPv6 ise
+  yazılıyor; başka her şeyde komut adressiz basılıyor.
+- **certbot'un `renewal-hooks/deploy` dizini ilk sertifikada çalışmaz.**
+  Ölçüldü: collector ilk gün sertifikasız kaldı. Kılavuz `--deploy-hook`
+  veriyor.
+- **Yenileme ölçüldü:** `certbot renew` bittikten sonra 443 yeni sertifikayı
+  bir dakikadan kısa sürede sunuyor, collector'ın süreç numarası aynı.
+
+Makinenin içindeki nginx → servis adımları düz HTTP kaldı: loopback'ten
+çıkmıyorlar. Veritabanı bağlantısı isteğe bağlı TLS, tarifi §8'de.
+
+Ölçülmeyen: gerçek Let's Encrypt. Sertifikayı aynı yazılımın sınama sunucusu
+(Pebble) verdi; istemci gerçek certbot.
+
+Ders: kılavuzu yazan kişi onu izleyemez. Boş makine izler.

@@ -445,6 +445,28 @@ func TestServer_HealthzIsOpenAndDataless(t *testing.T) {
 	}
 }
 
+// TestTheHealthAddressTheGuideGivesAnswers.
+//
+// KURULUM.md §9.3 and panel.example.toml both tell somebody to check the
+// beacon at its public address, https://.../_ca/healthz, through the proxy
+// rule that carries the prefix. Only /healthz existed: following the guide
+// produced a red row in the setup wizard and a handover that would not
+// open.
+func TestTheHealthAddressTheGuideGivesAnswers(t *testing.T) {
+	// "/" mounts everything at the root, where the two addresses are one.
+	for prefix, want := range map[string]string{"": "/_ca", "/olcum": "/olcum", "/": ""} {
+		s := newTestServer(t, &fakeSink{})
+		s.PathPrefix = prefix
+		for _, path := range []string{want + "/healthz", "/healthz"} {
+			w := httptest.NewRecorder()
+			s.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+			if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"ok"`) {
+				t.Errorf("prefix %q: GET %s = %d %q", prefix, path, w.Code, w.Body.String())
+			}
+		}
+	}
+}
+
 func TestServer_HonorsACustomPathPrefix(t *testing.T) {
 	sink := &fakeSink{}
 	s := newTestServer(t, sink)

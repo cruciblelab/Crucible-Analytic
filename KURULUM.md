@@ -951,7 +951,8 @@ adlarını ve zaman aralıklarını sayabilir.
 ### 4.7 Uzak veritabanı kullanıyorsanız: `sslmode`
 
 Örnek DSN'lerin hepsi `localhost` gösteriyor ve orada şifreleme
-gerekmez — baytlar ağ arayüzüne hiç çıkmaz.
+gerekmez — baytlar ağ arayüzüne hiç çıkmaz. Yine de istiyorsanız tarifi
+§8'in "Tek sunucu, tek adres" bölümünde.
 
 Veritabanını **başka bir makineye** taşırsanız DSN'lere `sslmode`
 eklemeniz gerekir:
@@ -1612,12 +1613,29 @@ server {
 
     location / {
         proxy_pass http://127.0.0.1:8090;
-        proxy_set_header Host              $host;
+        proxy_set_header Host              $http_host;
         proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
     }
 }
 ```
+
+**`$http_host`, `$host` değil.** İkisi yalnız 443'te aynı. Panel başka bir
+portta duruyorsa `$host` portu düşürür, ve panelin ürettiği davet
+bağlantısı 443'e gider. Ölçüldü: 443'te müşterinin sitesi duran tek
+adresli bir sunucuda, tek kullanımlık sahiplik jetonu panele değil o siteye
+gitti.
+
+Sertifika için, 80 portunda nginx çalışırken:
+
+```bash
+certbot certonly --webroot -w /var/www/certbot -d panel.example.com
+```
+
+ve 80'i dinleyen `server` bloğunda
+`location /.well-known/acme-challenge/ { root /var/www/certbot; }`.
+Collector 443'ü kendisi dinliyorsa (`mode = "full"`) aşağıdaki "Tek sunucu,
+tek adres" bölümüne bakın: orada sertifikanın iki okuyucusu var.
 
 **Vekilin arkasında panel `trusted_proxies` ister.** `panel.toml`'da:
 
@@ -1644,6 +1662,149 @@ yeterli; `127.0.0.1` üzerinde bırakın.
 `secure_cookies` varsayılan olarak açık. Yalnız düz HTTP üzerinden
 `localhost`'ta geliştirme yaparken kapatın — üretimde asla.
 
+### Tek sunucu, tek adres: her bağlantı TLS ile
+
+En sık kurulum bu: müşterinin sitesi, panel ve veritabanı aynı makinede,
+makinenin tek adresi var. `mode = "full"` 443'ü collector'a verir, çünkü
+ziyaretçinin TLS el sıkışmasını görmesi gerekir. O zaman panel 443'te
+duramaz; 8443'te durur. Aşağıdaki dosyalar boş bir Ubuntu 24.04'te
+baştan sona kuruldu ve denendi.
+
+| Port | Dinleyen | Kim ulaşır |
+|---|---|---|
+| 80 | nginx | herkes; yalnız sertifika doğrulaması ve `https`'e yönlendirme |
+| 443 | collector | ziyaretçiler |
+| 8443 | nginx → panel | siz ve müşteri |
+| 127.0.0.1:8080 | nginx, sitenin kendisi | yalnız collector |
+| 127.0.0.1:5432, 8081, 8082, 8090 | veritabanı ve servisler | yalnız bu makine |
+
+Güvenlik duvarında açılacak dört port var: 22, 80, 443, 8443.
+
+Son iki satır düz HTTP ile konuşur ve makineden çıkmaz; veritabanınınkini
+4. adım şifreler.
+
+**1. nginx.** `/etc/nginx/conf.d/` altına; önce yalnız ilk iki blok,
+sertifika alındıktan sonra hepsi (olmayan bir sertifikayı gösteren nginx
+açılmaz):
+
+```nginx
+server {
+    listen 80;
+    server_name example.com www.example.com;
+    location /.well-known/acme-challenge/ { root /var/www/certbot; }
+    location / { return 301 https://$host$request_uri; }
+}
+server {
+    listen 80;
+    server_name panel.example.com;
+    location /.well-known/acme-challenge/ { root /var/www/certbot; }
+    location / { return 301 https://$host:8443$request_uri; }
+}
+
+# Site. Önünde collector var; dışarıdan ulaşılmaz.
+server {
+    listen 127.0.0.1:8080;
+    server_name example.com www.example.com;
+    root /var/www/site;
+
+    location /_ca/ {
+        proxy_pass http://127.0.0.1:8081;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    }
+}
+
+server {
+    listen 8443 ssl;
+    server_name panel.example.com;
+
+    ssl_certificate     /etc/letsencrypt/live/example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/example.com/privkey.pem;
+    ssl_protocols       TLSv1.2 TLSv1.3;
+
+    location / {
+        proxy_pass http://127.0.0.1:8090;
+        proxy_set_header Host              $http_host;
+        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+```
+
+**2. Sertifika.** nginx dosyayı root olarak okur, collector okuyamaz:
+`/etc/letsencrypt` yalnız root'a açık ve öyle kalmalı. Collector'a kendi
+kopyası verilir. `/usr/local/sbin/crucible-sertifika`, izni 755:
+
+```sh
+#!/bin/sh
+set -e
+D=/etc/crucible-analytic/tls
+install -d -o root -g crucible -m 0750 $D
+install -o root -g crucible -m 0640 "$RENEWED_LINEAGE/fullchain.pem" $D/site.crt
+install -o root -g crucible -m 0640 "$RENEWED_LINEAGE/privkey.pem"   $D/site.key
+systemctl reload nginx
+```
+
+```bash
+certbot certonly --webroot -w /var/www/certbot \
+  --deploy-hook /usr/local/sbin/crucible-sertifika \
+  -d example.com -d www.example.com -d panel.example.com
+```
+
+Betiği `--deploy-hook` ile verin. certbot'un
+`renewal-hooks/deploy/` dizini ilk sertifikada **çalışmaz**, yalnız
+yenilemede; oraya konan betik collector'ı ilk gün sertifikasız bırakır.
+Yenilemede collector yeniden başlatılmaz, dosyaların değiştiğini bir dakika
+içinde kendisi görür.
+
+**3. Yapılandırma.** `collector.toml`:
+
+```toml
+mode = "full"
+
+[network]
+listen_addr  = ":443"
+backend_addr = "127.0.0.1:8080"
+
+[tls]
+cert_file = "/etc/crucible-analytic/tls/site.crt"
+key_file  = "/etc/crucible-analytic/tls/site.key"
+```
+
+`panel.toml`'da `beacon_url = "https://example.com"`, ve `[service_urls]`
+altında `beacon = "https://example.com/_ca/healthz"`. Bu adres bilerek
+dışarıdaki: cevap verirse sertifika, collector, nginx ve beacon'ın dördü de
+yerinde demektir.
+
+**4. Veritabanı (isteğe bağlı).** Bağlantı makineden çıkmıyor, yani
+şifresiz de kimse göremez (§4.7). Yine de her bağlantı şifreli olsun
+istiyorsanız, `localhost` adına kendi imzaladığınız bir sertifika yeter:
+
+```bash
+cd /etc/postgresql/16/main
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes \
+  -days 3650 -subj "/CN=localhost" -addext "subjectAltName=DNS:localhost" \
+  -keyout sunucu.key -out sunucu.crt
+chown postgres:postgres sunucu.key sunucu.crt && chmod 600 sunucu.key
+install -m 0644 sunucu.crt /etc/crucible-analytic/db.crt
+```
+
+`postgresql.conf`'ta `ssl_cert_file` ve `ssl_key_file` bu iki dosyayı
+göstersin, `pg_hba.conf`'ta `host` satırları `hostssl` olsun, PostgreSQL'i
+yeniden başlatın. Sonra beş dosyadaki DSN'lerin sonuna
+`?sslmode=verify-full&sslrootcert=/etc/crucible-analytic/db.crt` ekleyin.
+
+**5. Bakın.** Servisler başladıktan sonra:
+
+```bash
+curl -sI http://example.com | head -2               # 301, https adresine
+curl -s  https://example.com/_ca/healthz            # {"status":"ok"}
+sudo -u postgres psql -c "SELECT usename, ssl, version FROM pg_stat_ssl
+  JOIN pg_stat_activity USING (pid) WHERE usename IS NOT NULL"
+```
+
+Son sorguda dört servis rolü `t` ve `TLSv1.3` göstermeli. `postgres`
+satırı sizin sorgunuzdur; yerel soketten bağlanır, ağa çıkmaz.
+
 ---
 
 ## 9. İlk çalıştırma: kurulumdan devir teslime
@@ -1667,10 +1828,12 @@ Hiç hesap yokken panelin ön sayfası giriş formu değil, "kurulum
 bekleniyor" sayfasıdır ve size bu komutu söyler:
 
 ```bash
-./bin/panel -config /etc/crucible-analytic/panel.toml -dev-link
+/opt/crucible-analytic/bin/panel -config /etc/crucible-analytic/panel.toml -dev-link -base-url https://panel.example.com
 ```
 
-Ekrana **bir kez** bir bağlantı yazar. Saklanan yalnız SHA-256'sı; o
+`-base-url` tarayıcınızın panele ulaştığı adrestir; portu 443 değilse
+portuyla (sayfa sizin adresinizi zaten yazar). Vermezseniz bağlantı
+`127.0.0.1` ile basılır. Ekrana **bir kez** bir bağlantı yazar. Saklanan yalnız SHA-256'sı; o
 bağlantıyı bir daha göremezsiniz.
 
 Bu bağlantı:

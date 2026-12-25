@@ -402,13 +402,37 @@ func TestInstallIsIdempotent(t *testing.T) {
 	demoteServiceSuperusers(t)
 	scratchDatabase(t, db)
 
-	first, ok := runInstall(t, db)
+	// The log directory is this script's to make, and a log line carries an
+	// address and a browser: the panel's own check wants it shut to
+	// everybody else, and a fresh install used to fail that check. One that
+	// was already there keeps what its owner gave it - a log shipper's
+	// group, for one.
+	logs := filepath.Join(t.TempDir(), "gunluk")
+	mode := func() os.FileMode {
+		t.Helper()
+		info, err := os.Stat(logs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return info.Mode().Perm()
+	}
+
+	first, ok := runInstall(t, db, "LOG_DIR="+logs)
 	if !ok {
 		t.Fatalf("the first install failed:\n%s", first)
 	}
-	second, ok := runInstall(t, db)
+	if got := mode(); got != 0o700 {
+		t.Errorf("the log directory was made %o; its lines are personal data", got)
+	}
+	if err := os.Chmod(logs, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	second, ok := runInstall(t, db, "LOG_DIR="+logs)
 	if !ok {
 		t.Fatalf("the second install failed:\n%s", second)
+	}
+	if got := mode(); got != 0o750 {
+		t.Errorf("installing again changed the log directory from 750 to %o", got)
 	}
 
 	// The first run creates roles and prints their passwords; the second
@@ -425,6 +449,19 @@ func TestInstallIsIdempotent(t *testing.T) {
 	}
 	if !strings.Contains(second, "every assertion holds") {
 		t.Errorf("the second run did not re-verify the privilege matrix:\n%s", second)
+	}
+	// The second run got a configuration directory of its own, so its files
+	// came from the examples and the roles did not. That pair cannot sign
+	// in, and it used to end in "done" and nothing else.
+	_, told, _ := strings.Cut(second, "cannot sign in to the database yet")
+	for _, pair := range [][2]string{
+		{"collector.toml", "collector"}, {"beacon.toml", "beacon_writer"},
+		{"analytics-api.toml", "analytics_reader"}, {"panel.toml", "panel_user"},
+		{"upgrader.toml", "schema_admin"},
+	} {
+		if !strings.Contains(told, fmt.Sprintf("  %-20s %s\n", pair[0], pair[1])) {
+			t.Errorf("the second run does not say that %s holds no working password for %s", pair[0], pair[1])
+		}
 	}
 }
 

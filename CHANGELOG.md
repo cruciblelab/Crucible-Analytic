@@ -77,6 +77,33 @@ bir kez yeniden giriş yapar.
 - Anonim istekler denetim kaydını şişiremiyor (200 istek 41,7 MB
   yazabiliyordu).
 
+### Boş bir sunucuda baştan sona kurulum: takılan altı yer
+
+**Kuran kişinin yapması gereken:** panel 443 dışında bir portta duruyorsa
+nginx'te `proxy_set_header Host $host;` satırını `$http_host` yapın. 443'te
+duruyorsa ve kurulumunuz çalışıyorsa hiçbir şey.
+
+- Davet ve sahiplik bağlantıları kılavuzdaki nginx bloğuyla portu
+  kaybediyordu. Panel 8443'teyse bağlantı 443'e, yani müşterinin sitesine
+  gidiyordu, içindeki tek kullanımlık jetonla birlikte.
+- Paket `/root` ya da bir ev dizini altında açılınca `install.sh` şemada
+  duruyordu: dosyaları `postgres` hesabı açıyordu ve o dizinlere giremiyor.
+  Artık betik kendisi okuyor.
+- Yarıda kalan bir kurulum tekrar koşulunca "bitti" diyor ama hiçbir servis
+  veritabanına giremiyordu: parolalar rollerde kalmış, dosyalara örnek
+  parola yazılmıştı. Parola artık rolden önce dosyaya giriyor. Eski bir
+  kurulumun rolleri duruyorsa betik hangi dosyanın eksik kaldığını ve ne
+  yapılacağını söylüyor.
+- `https://site/_ca/healthz` 404 veriyordu; kılavuzun `[service_urls]` için
+  verdiği adres buydu ve sihirbazda devir teslimi kapatıyordu. Artık cevap
+  veriyor.
+- "Kurulum bekleniyor" sayfasındaki komut artık olduğu gibi çalışıyor:
+  programın yolu ve panele ulaştığınız adres içinde.
+- Günlük dizini 700 ile açılıyor; yeni kurulumun ilk kontrolü artık bunun
+  için uyarmıyor. Var olan dizinin iznine dokunulmuyor.
+- KURULUM §8'de yeni bölüm: **"Tek sunucu, tek adres: her bağlantı TLS
+  ile"**. nginx, certbot, yenileme betiği ve veritabanı; hepsi denendi.
+
 ### Veritabanının bir kopyası artık kimseyi içeri almıyor
 
 **Kuran kişinin yapması gereken:** `panel.toml`'da `secret_key` varsa hiçbir

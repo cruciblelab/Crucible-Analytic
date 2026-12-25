@@ -1064,3 +1064,22 @@ varken ve yokken), henüz çevrilmemiş, açılamayan, ve hepsi yerinde (satır
 kusur daha çıktı: `install.sh`, yorumları temizlenmiş bir `panel.toml`'da
 `secret_key`'i dosyanın sonuna, yani `[service_urls]`'in içine yazıyordu.
 Panel onu bir servis adı sanıp açılmıyordu.
+
+## X17 — Boş bir sunucuda baştan sona kurulum ✅ *(2026-12-25)*
+
+Gerçek bir Ubuntu 24.04 sanal makinesinde, systemd'yle,
+KURULUM.md izlenerek: imzalı paket, PostgreSQL 16 + TimescaleDB, certbot,
+nginx, dört servis, sihirbaz, devir teslim, iki faktör, posta, ziyaretçi.
+
+| Kusur | Önce ölçülen | Test |
+|---|---|---|
+| Paket `/root`'ta açılınca şema okunamıyor | `schema/01-panel.sql: Permission denied`, roller yaratılmış | `TestThePackageDoesNotHaveToBeReadableByPostgres` |
+| Yarıda kalan kurulumun tekrarı | "done", ardından `password authentication failed` | `TestAnInstallThatStoppedHalfwayIsFinishedByTheNextOne`, `TestInstallIsIdempotent` |
+| Davet bağlantısı portu kaybediyor | `:8443` yok, jeton 443'e | `TestTheProxyExamplesKeepThePanelsPort` |
+| `/_ca/healthz` 404 | sihirbazda beacon kırmızı | `TestTheHealthAddressTheGuideGivesAnswers` |
+| Bekleme sayfasının komutu | `command not found`, bulununca `127.0.0.1` | `TestSetupFlow`, `TestTheHostHeaderCannotWriteTheCommand` |
+| Günlük dizini 755 | yeni kurulumda uyarı | `TestInstallIsIdempotent` |
+
+Kılavuzdaki eksikler: certbot komutu yoktu (`install.sh` var diyordu),
+collector ile panelin 443'te çakışması ve yenilenen sertifikanın
+collector'a nasıl ulaşacağı yazmıyordu. KURULUM §8'e eklendi.

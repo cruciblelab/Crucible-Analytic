@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -289,7 +291,7 @@ func (s *Server) renderSetupNeeded(w http.ResponseWriter, r *http.Request, lang 
 			Policy   string
 		}{
 			FirstRun: users == 0,
-			Command:  "panel -config " + s.ConfigPath + " -dev-link",
+			Command:  s.devLinkCommand(r),
 			Policy:   lang.T(devAccessPolicyMessage[policy.Mode]),
 		},
 	})
@@ -919,6 +921,24 @@ func (s *Server) withdrawClaim(r *http.Request, lang *ui.Language, access panel.
 	data.Message = lang.T("kurulum.devir.geri_alindi")
 }
 
+// devLinkCommand is the command that prints a developer link, whole: the
+// binary where this deployment has it, and the address the reader is at,
+// so the link it prints opens in the browser this page is open in.
+//
+// The address is the request's Host header and the command is pasted
+// into a shell, so it goes in only when it can be nothing but a host.
+func (s *Server) devLinkCommand(r *http.Request) string {
+	command := filepath.Join(s.PreflightConfig.BinDir, "panel") + " -config " + s.ConfigPath + " -dev-link"
+	if plainHost.MatchString(r.Host) {
+		command += " -base-url " + s.absoluteURL(r, "")
+	}
+	return command
+}
+
+// plainHost is a name, an IPv4 address or a bracketed IPv6 one, with or
+// without a port.
+var plainHost = regexp.MustCompile(`^([A-Za-z0-9][A-Za-z0-9.-]*|\[[0-9A-Fa-f:.]+\])(:[0-9]{1,5})?$`)
+
 // absoluteURL builds a link the installer can copy into a message.
 //
 // Assembled from the request rather than from configuration, because the
@@ -927,9 +947,12 @@ func (s *Server) withdrawClaim(r *http.Request, lang *ui.Language, access panel.
 // idea of where it is, which is exactly right for a link that same
 // browser's owner is about to send somebody.
 //
-// It is never used for a redirect or a security decision, only printed:
-// a forged Host here produces a link that does not work, not a link that
-// goes somewhere else.
+// It is never used for a redirect or a security decision, only printed.
+// That leaves the proxy as the one thing that can get it wrong: on a port
+// other than 443 it has to pass the port on (nginx: $http_host, not
+// $host). Without it the link names whatever answers on 443 - on a server
+// with one address, the customer's own site - and the invitation's
+// one-time token is sent there. KURULUM.md §8.
 func (s *Server) absoluteURL(r *http.Request, path string) string {
 	scheme := "http"
 	if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
